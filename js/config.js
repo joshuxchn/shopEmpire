@@ -8,7 +8,7 @@ const CFG = {
   COLS: 13,            // slots per floor (one is the elevator shaft)
   SHAFT_COL: 6,        // column used by the elevator shaft
   FLOOR_H: 100,        // height of one floor
-  STREET: 170,         // street width on each side of the building
+  STREET: 110,         // street width on each side of the building
   MAX_FLOORS: 8,
 
   // Economy

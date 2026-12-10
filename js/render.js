@@ -6,6 +6,7 @@ const R = {
   canvas: null, ctx: null,
   scale: 1,
   camY: 0,          // world y shown at the top of the canvas
+  camX: 0,          // world x shown at the left of the canvas
   hover: null,      // { floor, col }
   placing: null,    // shop type being placed
   selected: null,   // selected shop
@@ -36,7 +37,10 @@ const R = {
     c.style.width = r.width + 'px';
     c.style.height = r.height + 'px';
     R.dpr = dpr;
-    R.scale = (r.width / WORLD_W) * dpr;
+    // Fit the building (plus a little street) to the canvas width
+    const viewW = BW + 90;
+    R.scale = (r.width / viewW) * dpr;
+    R.camX = BX - 45;
     R.viewH = c.height / R.scale;   // visible world height
     R.clampCam();
   },
@@ -55,7 +59,7 @@ const R = {
   scrollToBottom() { R.camY = R.camLimits().max; },
 
   toWorld(px, py) {
-    return { x: px * R.dpr / R.scale, y: py * R.dpr / R.scale + R.camY };
+    return { x: px * R.dpr / R.scale + R.camX, y: py * R.dpr / R.scale + R.camY };
   },
 
   draw(dt) {
@@ -63,7 +67,7 @@ const R = {
     const ctx = R.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, R.canvas.width, R.canvas.height);
-    ctx.setTransform(R.scale, 0, 0, R.scale, 0, -R.camY * R.scale);
+    ctx.setTransform(R.scale, 0, 0, R.scale, -R.camX * R.scale, -R.camY * R.scale);
 
     R.drawSky();
     R.drawStreet();
@@ -131,11 +135,11 @@ const R = {
       c.x += c.v * (G.paused ? 0 : 0.016 * G.speed);
       if (c.x > WORLD_W + 120) c.x = -120;
       const cy = top + 40 + ((c.y % 300) + 300) % 300 * 0.6;
-      ctx.beginPath();
-      ctx.ellipse(c.x, cy, 40 * c.s, 14 * c.s, 0, 0, 7);
-      ctx.ellipse(c.x + 25 * c.s, cy - 8 * c.s, 26 * c.s, 14 * c.s, 0, 0, 7);
-      ctx.ellipse(c.x - 22 * c.s, cy - 4 * c.s, 20 * c.s, 11 * c.s, 0, 0, 7);
-      ctx.fill();
+      for (const [ox, oy, rx, ry] of [[0, 0, 40, 14], [25, -8, 26, 14], [-22, -4, 20, 11]]) {
+        ctx.beginPath();
+        ctx.ellipse(c.x + ox * c.s, cy + oy * c.s, rx * c.s, ry * c.s, 0, 0, 7);
+        ctx.fill();
+      }
     }
 
     // Distant skyline
@@ -168,7 +172,7 @@ const R = {
     ctx.fillRect(0, 94, WORLD_W, 400);
 
     // Street lamps & trees outside
-    for (const lx of [40, 120, WORLD_W - 120, WORLD_W - 40]) {
+    for (const lx of [20, 92, WORLD_W - 92, WORLD_W - 20]) {
       ctx.fillStyle = '#555';
       ctx.fillRect(lx - 2, -70, 4, 70);
       ctx.fillRect(lx - 10, -72, 20, 4);
@@ -179,7 +183,7 @@ const R = {
         ctx.beginPath(); ctx.moveTo(lx - 8, -66); ctx.lineTo(lx + 8, -66); ctx.lineTo(lx + 30, 0); ctx.lineTo(lx - 30, 0); ctx.fill();
       }
     }
-    for (const tx of [80, WORLD_W - 80]) {
+    for (const tx of [56, WORLD_W - 56]) {
       ctx.fillStyle = '#6b4226'; ctx.fillRect(tx - 3, -30, 6, 30);
       ctx.fillStyle = '#2f8f46';
       ctx.beginPath(); ctx.arc(tx, -42, 20, 0, 7); ctx.fill();
@@ -218,10 +222,12 @@ const R = {
       ctx.fillRect(BX, y - 4, BW, 4);
 
       // Floor number
-      ctx.fillStyle = '#6d5f4b';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(f === 0 ? 'G' : String(f), BX - 14, y - CFG.FLOOR_H / 2);
+      ctx.fillStyle = '#2c3e50';
+      ctx.beginPath(); ctx.arc(BX - 4, y - CFG.FLOOR_H + 22, 8, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(f === 0 ? 'G' : String(f), BX - 4, y - CFG.FLOOR_H + 25);
     }
 
     // Entrances on the ground floor (glass doors at both ends)
