@@ -77,7 +77,8 @@ const G = {
     } catch (e) { return null; }
   },
 
-  hasSave() { return !!localStorage.getItem(SAVE_KEY); },
+  hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } },
+  clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage blocked */ } },
 
   // ----------------------------------------------------------
   // Events for the UI

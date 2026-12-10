@@ -361,7 +361,7 @@ const UI = {
   showBankrupt() {
     G.paused = true;
     UI.modal(`<h2>💥 Bankrupt!</h2><p>Your debt passed ${fmtMoney(CFG.BANKRUPT_AT)}. The bank has taken the mall.</p>`,
-      [['Start over', () => { localStorage.removeItem(SAVE_KEY); G.start(true); R.scrollToBottom(); UI.setSpeed(1); }]]);
+      [['Start over', () => { G.clearSave(); G.start(true); R.scrollToBottom(); UI.setSpeed(1); }]]);
   },
 
   showWin() {
@@ -380,7 +380,7 @@ const UI = {
         <li>Bills are paid every midnight. Don't fall below ${fmtMoney(CFG.BANKRUPT_AT)}!</li>
         <li>Keys: <b>Space</b> pause, <b>1–4</b> speed, <b>Esc</b> cancel, mouse wheel / drag to scroll.</li>
       </ul>`,
-      [['New game', () => UI.confirm('Start a new game? Your current mall will be lost.', () => { localStorage.removeItem(SAVE_KEY); G.start(true); R.scrollToBottom(); UI.setSpeed(1); })],
+      [['New game', () => UI.confirm('Start a new game? Your current mall will be lost.', () => { G.clearSave(); G.start(true); R.scrollToBottom(); UI.setSpeed(1); })],
        ['Resume', () => { G.paused = was; }]]);
   },
 };
