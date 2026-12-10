@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plaza Builder</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header id="top">
+  <div class="logo">🏬 Plaza Builder</div>
+  <div class="stat"><span id="money">$0</span></div>
+  <div class="stat"><span id="day">Day 1</span> <span id="clock">08:00</span></div>
+  <div class="stat" id="stars"></div>
+  <div class="stat"><span id="visitors">👥 0</span> <span id="sat">😊 50%</span></div>
+  <div class="speeds">
+    <button data-speed="0" title="Pause (Space)">⏸</button>
+    <button data-speed="1" class="on" title="Normal (1)">▶</button>
+    <button data-speed="2" title="Fast (2)">⏩</button>
+    <button data-speed="4" title="Faster (3)">⏩⏩</button>
+    <button data-speed="8" title="Fastest (4)">🚀</button>
+  </div>
+  <div class="menu">
+    <button id="btn-save" title="Save">💾</button>
+    <button id="btn-menu" title="Help / New game">☰</button>
+  </div>
+</header>
+<main>
+  <div id="view-wrap">
+    <canvas id="view"></canvas>
+    <div id="info" hidden></div>
+    <div id="toasts"></div>
+  </div>
+  <aside id="panel">
+    <nav>
+      <button class="tab on" data-tab="build">🏗️ Build</button>
+      <button class="tab" data-tab="staff">👷 Staff</button>
+      <button class="tab" data-tab="ads">📣 Ads</button>
+      <button class="tab" data-tab="finance">💰 Money</button>
+      <button class="tab" data-tab="goals">🏆 Goals</button>
+    </nav>
+    <div id="panel-body"></div>
+  </aside>
+</main>
+<div id="modal" hidden></div>
+
+<script src="js/config.js"></script>
+<script src="js/world.js"></script>
+<script src="js/agents.js"></script>
+<script src="js/game.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
