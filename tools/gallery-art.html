@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Topfloor — art gallery (js/art.js)</title>
+<style>
+  body { margin: 16px; background: #d6d1ca; font: 14px/1.35 "Trebuchet MS", system-ui, sans-serif; color: #3b2f45; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 20px 0 6px; }
+  p { margin: 2px 0 8px; color: #6b5b78; }
+  canvas { display: block; background: #e8e3db; border-radius: 8px; }
+  .imgs { background: #fff7e6; border-radius: 8px; padding: 8px; max-width: 1100px; }
+  .imgs img { margin: 3px; vertical-align: middle; }
+  code { background: #e8e3db; padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>Topfloor — art gallery</h1>
+<p>Everything <code>Art</code> draws. Options: <code>?z=2</code> zoom of the people sheets, <code>?seed=7</code> random seed,
+  <code>?live=0</code> stops the animated strip. <span id="perf"></span></p>
+<div id="root"></div>
+
+<script src="../js/util.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/gfx.js"></script>
+<script src="../js/art.js"></script>
+<script>
+'use strict';
+const Q = new URLSearchParams(location.search);
+const Z = +(Q.get('z') || 2), SEED = +(Q.get('seed') || 7), LIVE = Q.get('live') !== '0';
+Math.random = mulberry32(SEED);            // reproducible sheets
+const DPR = window.devicePixelRatio || 1;
+const root = document.getElementById('root');
+const UIFONT = 'system-ui, sans-serif';
+
+function section(id, title, w, h, draw) {
+  const s = document.createElement('section'); s.id = id;
+  const h2 = document.createElement('h2'); h2.textContent = title; s.appendChild(h2);
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(w * DPR); cv.height = Math.round(h * DPR);
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  s.appendChild(cv); root.appendChild(s);
+  const c = cv.getContext('2d'); c.scale(DPR, DPR);
+  if (draw) draw(c, w, h);
+  return { s, cv, c, w, h };
+}
+function label(c, str, x, y, size, col) {
+  Gfx.text(c, str, x, y, { size: size || 10, fill: col || '#6b5b78', weight: 500, font: UIFONT });
+}
+function kscale(kind) { return VISITOR_TYPES[kind] ? VISITOR_TYPES[kind].scale : 1; }
+function drawP(c, look, pose, x, y, z, flip) {
+  const sc = kscale(look.kind) * z;
+  c.save(); c.translate(x, y); c.scale(flip ? -sc : sc, sc);
+  Art.person(c, look, pose);
+  c.restore();
+}
+function floorLine(c, x0, x1, y) {
+  c.fillStyle = '#d2cbc0'; c.fillRect(x0, y, x1 - x0, 3);
+}
+const fresh = kind => JSON.parse(JSON.stringify(Art.makeLook(kind)));   // also proves looks are JSON-safe
+
+// ---------------------------------------------------------------- icons
+(function icons() {
+  const cols = 6, cw = 184, ch = 66, names = Art.ICONS, rows = Math.ceil(names.length / cols);
+  section('icons', 'Icons — 16 / 24 / 48 px (' + names.length + ')', cols * cw, rows * ch + 8, (c) => {
+    names.forEach((n, i) => {
+      const x = (i % cols) * cw, y = Math.floor(i / cols) * ch + 4;
+      c.fillStyle = i % 2 ? '#ece7df' : '#e3ddd4'; c.fillRect(x + 2, y + 2, cw - 4, ch - 4);
+      Art.icon(c, n, x + 18, y + 26, 16);
+      Art.icon(c, n, x + 48, y + 26, 24);
+      Art.icon(c, n, x + 96, y + 30, 48);
+      Gfx.text(c, n, x + 126, y + 30, { size: 11, fill: '#3b2f45', weight: 600, align: 'left', font: UIFONT });
+      label(c, '16', x + 18, y + 52, 8); label(c, '24', x + 48, y + 52, 8);
+    });
+  });
+  // on the colours the UI uses + as DOM images through Art.iconURL
+  section('iconbg', 'Icons on UI colours (24 px) — cream, white, teal, coral, yellow, plum', 1100, 6 * 34 + 8, (c) => {
+    ['#fff7e6', '#ffffff', '#2ec4b6', '#ff6b6b', '#ffd23f', '#3b2f45'].forEach((bg, r) => {
+      c.fillStyle = bg; c.fillRect(0, r * 34 + 4, 1100, 32);
+      names.forEach((n, i) => { if (i < 66) Art.icon(c, n, 14 + i * 16.4, r * 34 + 20, 16); });
+    });
+  });
+  const s = document.createElement('section'); s.id = 'iconurls';
+  s.innerHTML = '<h2>Art.iconURL → &lt;img&gt; (20 px and 32 px)</h2>';
+  const d = document.createElement('div'); d.className = 'imgs';
+  [20, 32].forEach(sz => { names.forEach(n => { const im = new Image(); im.src = Art.iconURL(n, sz); im.width = sz; im.height = sz; im.title = n; d.appendChild(im); }); d.appendChild(document.createElement('br')); });
+  s.appendChild(d); root.appendChild(s);
+})();
+
+// ---------------------------------------------------------------- line-up (true scale)
+const ALL = ['kid', 'teen', 'adult', 'senior', 'biz', 'tourist', 'janitor', 'guard', 'tech', 'mascot', 'keeper', 'vip'];
+(function lineup() {
+  const W = 1180;
+  section('lineup', 'Line-up at zoom 1 (true game size) and zoom 2 — kinds side by side, guide lines at 44 px and 32 px', W, 370, (c, w, h) => {
+    const rowsZ = [[1, 90], [1, 170], [2, 340]];
+    rowsZ.forEach(([z, y], ri) => {
+      c.strokeStyle = 'rgba(59,47,69,0.18)'; c.lineWidth = 1; c.setLineDash([4, 4]);
+      c.beginPath(); c.moveTo(0, y - 44 * z + 0.5); c.lineTo(w, y - 44 * z + 0.5); c.moveTo(0, y - 32 * z + 0.5); c.lineTo(w, y - 32 * z + 0.5); c.stroke(); c.setLineDash([]);
+      floorLine(c, 0, w, y);
+      const per = z === 1 ? 4 : 2, step = z === 1 ? 23 : 46;
+      ALL.forEach((k, i) => {
+        const x0 = 14 + i * (W - 20) / ALL.length;
+        for (let j = 0; j < per; j++) {
+          const pose = ri === 1 ? { moving: true, phase: j * 1.7 + i, t: j, bags: j % 3 } : { t: j * 1.3 + i };
+          drawP(c, fresh(k), pose, x0 + 12 + j * step * (k === 'mascot' ? 1.35 : 1), y, z, ri === 1 && j % 2 === 1);
+        }
+        if (ri === 0) label(c, k, x0 + 44, 24, 11, '#3b2f45');
+      });
+    });
+    label(c, 'standing', 36, 100, 9); label(c, 'walking (some flipped, some with bags)', 96, 180, 9);
+  });
+})();
+
+// ---------------------------------------------------------------- one sheet per kind
+function kindSheet(kind) {
+  const looks = []; for (let i = 0; i < 6; i++) looks.push(fresh(kind));
+  const L = looks[0], L2 = looks[1];
+  const cw = kind === 'mascot' ? 54 : 44, rh = 70, cols = 9;
+  const rows = [
+    ['6 random looks, standing', looks.map((l, i) => ({ look: l, pose: { t: i * 0.9 }, label: 'look ' + (i + 1) }))
+      .concat([{ look: L2, pose: { moving: true, phase: 1.1 }, label: 'walk ←', flip: true }, { look: looks[2], pose: { moving: true, phase: 4.2, bags: 1 }, label: 'walk →' }])],
+    ['walk cycle, 8 phases', [0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ look: L, pose: { moving: true, phase: i * TAU / 8 }, label: i + '/8' }))],
+    ['sit · bags · carry', [
+      { look: L, pose: { sit: true, t: 1 }, label: 'sit' },
+      { look: L, pose: { bags: 1 }, label: '1 bag' }, { look: L, pose: { bags: 2 }, label: '2 bags' }, { look: L, pose: { bags: 3 }, label: '3 bags' },
+      { look: L, pose: { bags: 3, moving: true, phase: 1.3 }, label: '3 bags walk' },
+      { look: L, pose: { sit: true, bags: 3 }, label: 'sit + bags' },
+      { look: L, pose: { carry: 'swag', moving: true, phase: 0.9 }, label: 'swag run' },
+      { look: L2, pose: { carry: 'swag' }, label: 'swag' },
+      { look: L2, pose: { carry: kind === 'tech' ? 'wrench' : 'broom', moving: true, phase: 2.2 }, label: kind === 'tech' ? 'wrench' : 'broom' },
+    ]],
+    ['actions', ['eat', 'drink', 'browse', 'play', 'sing', 'style', 'watch', 'cheer', 'work'].map((a, i) =>
+      ({ look: i % 2 ? L2 : L, pose: { action: a, t: 0.35 + i * 0.4, sit: a === 'style' }, label: a }))],
+    ['moods · more', [
+      { look: L, pose: { mood: 10 }, label: 'mood 10' }, { look: L, pose: { mood: 25 }, label: 'mood 25' }, { look: L, pose: { mood: 50 }, label: 'mood 50' },
+      { look: L, pose: { mood: 75 }, label: 'mood 75' }, { look: L, pose: { mood: 95 }, label: 'mood 95' },
+      { look: L2, pose: { sit: true, action: 'eat', t: 1.2 }, label: 'sit eat' }, { look: L2, pose: { sit: true, action: 'drink', t: 0.6 }, label: 'sit drink' },
+      { look: L2, pose: { action: 'work', carry: 'wrench', t: 0.5 }, label: 'work wrench' }, { look: L2, pose: { action: 'work', carry: 'broom', t: 0.2 }, label: 'work broom' },
+    ]],
+  ];
+  const W = (cols * cw + 10) * Z, H = (rows.length * rh + 8) * Z;
+  section('k-' + kind, kind + ' — scale ' + kscale(kind) + ' × zoom ' + Z, W, H, (c) => {
+    c.save(); c.scale(Z, Z);
+    rows.forEach((row, r) => {
+      const y = (r + 1) * rh - 12;
+      floorLine(c, 4, cols * cw + 6, y);
+      Gfx.text(c, row[0], 6, y - rh + 18, { size: 5.5, fill: '#8a7f95', weight: 500, align: 'left', font: UIFONT });
+      row[1].forEach((it, i) => {
+        const x = 10 + cw / 2 + i * cw;
+        c.save(); c.translate(x, y); const sc = kscale(kind); c.scale(it.flip ? -sc : sc, sc); Art.person(c, it.look, it.pose); c.restore();
+        Gfx.text(c, it.label, x, y + 7.5, { size: 5, fill: '#6b5b78', weight: 500, font: UIFONT });
+      });
+    });
+    c.restore();
+  });
+}
+ALL.forEach(kindSheet);
+
+// ---------------------------------------------------------------- bubbles
+section('bubbles', 'Thought bubbles — tail tip at the marked point; alpha 1 / 0.6 / 0.3; over heads at zoom 1 and 2', 1180, 230, (c, w) => {
+  const names = ['hunger', 'thirst', 'bladder', 'fun', 'energy', 'book', 'toy', 'clothes', 'shoes', 'music', 'flowers', 'gadget', 'jewel', 'sport', 'grocery', 'beauty', 'question', 'angry', 'happy', 'sad', 'zzz', 'heart', 'alert', 'coin'];
+  names.forEach((n, i) => {
+    const x = 26 + i * 47, y = 60;
+    Art.bubble(c, x, y, n, 1);
+    c.fillStyle = '#e84855'; c.fillRect(x - 1, y - 1, 2, 2);
+    label(c, n, x, y + 10, 8);
+  });
+  floorLine(c, 0, w, 200);
+  [1, 0.6, 0.3].forEach((a, i) => { const k = fresh('adult'); drawP(c, k, { mood: 30 }, 40 + i * 60, 200, 1); Art.bubble(c, 40 + i * 60, 200 - 47, ['bladder', 'hunger', 'question'][i], a); label(c, 'α ' + a, 40 + i * 60, 212, 8); });
+  const kid = fresh('kid'); drawP(c, kid, {}, 230, 200, 1); Art.bubble(c, 230, 200 - 35, 'toy', 1);
+  const sen = fresh('senior'); drawP(c, sen, { sit: true }, 290, 200, 1); Art.bubble(c, 290, 200 - 40, 'zzz', 1);
+  c.save(); c.translate(420, 200); c.scale(2, 2); Art.person(c, fresh('teen'), { mood: 80 }); Art.bubble(c, 0, -43, 'music', 1); c.restore();
+  c.save(); c.translate(520, 200); c.scale(2, 2); Art.person(c, fresh('biz'), { mood: 20 }); Art.bubble(c, 0, -47, 'thirst', 1); c.restore();
+  c.save(); c.translate(620, 200); c.scale(2, 2); Art.person(c, fresh('tourist'), { mood: 60 }); Art.bubble(c, 0, -50, 'jewel', 0.6); c.restore();
+  // on a dark shop wall
+  c.fillStyle = '#311847'; c.fillRect(700, 96, 200, 104);
+  drawP(c, fresh('teen'), {}, 740, 200, 1); Art.bubble(c, 740, 160, 'fun', 1);
+  drawP(c, fresh('adult'), {}, 800, 200, 1); Art.bubble(c, 800, 153, 'shoes', 1);
+  drawP(c, fresh('kid'), {}, 860, 200, 1); Art.bubble(c, 860, 165, 'question', 1);
+});
+
+// ---------------------------------------------------------------- litter
+section('litter', 'Litter kinds 0–3 at zoom 1, 2 and 4 (next to an adult for scale)', 900, 130, (c, w) => {
+  floorLine(c, 0, w, 100);
+  drawP(c, fresh('adult'), {}, 30, 100, 1);
+  for (let k = 0; k < 4; k++) { c.save(); c.translate(70 + k * 26, 100); Art.litter(c, k); c.restore(); label(c, '' + k, 70 + k * 26, 112, 8); }
+  c.save(); c.translate(240, 100); c.scale(2, 2); Art.person(c, fresh('janitor'), { carry: 'broom' }); c.restore();
+  for (let k = 0; k < 4; k++) { c.save(); c.translate(300 + k * 44, 100); c.scale(2, 2); Art.litter(c, k); c.restore(); }
+  for (let k = 0; k < 4; k++) { c.save(); c.translate(540 + k * 86, 100); c.scale(4, 4); Art.litter(c, k); c.restore(); }
+});
+
+// ---------------------------------------------------------------- vehicles
+const CARLOOKS = ['sedan', 'hatch', 'wagon', 'van', 'pickup', 'bug'].map(tp => { const l = JSON.parse(JSON.stringify(Art.makeCar())); l.type = tp; return l; });
+const RANDCARS = [0, 1, 2, 3, 4, 5].map(() => JSON.parse(JSON.stringify(Art.makeCar())));
+section('cars', 'Cars — one of each type at zoom 2, then 6 fully random at zoom 1 (driving both ways)', 1180, 330, (c, w) => {
+  floorLine(c, 0, w, 100); floorLine(c, 0, w, 200); floorLine(c, 0, w, 290);
+  CARLOOKS.forEach((l, i) => {
+    const x = 105 + (i % 3) * 200, y = i < 3 ? 100 : 200;
+    c.save(); c.translate(x, y); c.scale(2, 2); Art.car(c, l, i * 0.3); c.restore();
+    label(c, l.type, x, y + 12, 9);
+  });
+  c.save(); c.translate(700, 200); c.scale(2, 2); Art.person(c, fresh('adult'), {}); c.restore();
+  c.save(); c.translate(760, 200); c.scale(2 * 0.72, 2 * 0.72); Art.person(c, fresh('kid'), {}); c.restore();
+  c.strokeStyle = 'rgba(59,47,69,0.3)'; c.beginPath(); c.moveTo(105 - 84, 108.5); c.lineTo(105 + 84, 108.5); c.stroke(); label(c, '84 px', 105, 116, 8);
+  RANDCARS.forEach((l, i) => {
+    c.save(); c.translate(70 + i * 110, 290); if (i % 2) c.scale(-1, 1); Art.car(c, l, i); c.restore();
+  });
+  drawP(c, fresh('adult'), {}, 740, 290, 1); drawP(c, fresh('kid'), {}, 765, 290, 1);
+});
+section('bus', 'Bus — door closed / open at zoom 2, zoom 1 with people, door half open (0.5)', 1180, 300, (c, w) => {
+  floorLine(c, 0, w, 150); floorLine(c, 0, w, 270);
+  c.save(); c.translate(190, 150); c.scale(2, 2); Art.bus(c, 0, false); c.restore();
+  c.save(); c.translate(560, 150); c.scale(2, 2); Art.bus(c, 0, true); c.restore();
+  c.save(); c.translate(560 + Art.BUS.doorX * 2 + 46, 150); c.scale(2, 2); Art.person(c, fresh('adult'), { moving: true, phase: 1 }); c.restore();
+  c.save(); c.translate(900, 150); c.scale(2, 2); Art.person(c, fresh('tourist'), {}); c.restore();
+  c.strokeStyle = 'rgba(59,47,69,0.3)'; c.beginPath(); c.moveTo(190 - 170, 158.5); c.lineTo(190 + 170, 158.5); c.stroke(); label(c, '170 px', 190, 166, 8);
+  c.save(); c.translate(110, 270); Art.bus(c, 1, false); c.restore();
+  c.save(); c.translate(320, 270); Art.bus(c, 1, true); c.restore();
+  c.save(); c.translate(530, 270); Art.bus(c, 1, 0.5); c.restore();
+  c.save(); c.translate(760, 270); c.scale(-1, 1); Art.bus(c, 2, 0); c.restore();
+  ['adult', 'kid', 'senior', 'teen'].forEach((k, i) => drawP(c, fresh(k), { bags: i % 2 }, 320 + Art.BUS.doorX + 24 + i * 22, 270, 1));
+  c.save(); c.translate(900, 270); Art.car(c, CARLOOKS[0], 0); c.restore();
+});
+
+// ---------------------------------------------------------------- live strip + perf
+(function live() {
+  const W = 1180, H = 250;
+  const S = section('live', 'Live — everyone walking, then acting (animated)', W, H);
+  const cast = ALL.map(k => ({ look: fresh(k), kind: k }));
+  const acts = ['eat', 'drink', 'browse', 'play', 'sing', 'style', 'watch', 'cheer', 'work', 'cheer', 'work', 'browse'];
+  const cars = RANDCARS.slice(0, 3);
+  let t0 = performance.now();
+  function frame(now) {
+    const t = (now - t0) / 1000, c = S.c;
+    c.clearRect(0, 0, W, H);
+    floorLine(c, 0, W, 110); floorLine(c, 0, W, 225);
+    cast.forEach((a, i) => {
+      const sp = 46 * (VISITOR_TYPES[a.kind] ? VISITOR_TYPES[a.kind].speed : 1);
+      const span = W + 80, x = ((i * 97 + t * sp) % span) - 40;
+      const sc = kscale(a.kind);
+      const phase = (t * sp) / sc * Art.STRIDE;
+      c.save(); c.translate(x, 110); c.scale(2 * sc, 2 * sc);
+      Art.person(c, a.look, { moving: true, phase, t, bags: i % 4, mood: 30 + i * 6, carry: a.kind === 'janitor' ? 'broom' : a.kind === 'tech' ? 'wrench' : null });
+      c.restore();
+      const x2 = 50 + i * 95;
+      c.save(); c.translate(x2, 225); c.scale(2 * sc, 2 * sc);
+      Art.person(c, a.look, { action: acts[i], sit: acts[i] === 'style', t, mood: 80 });
+      c.restore();
+      label(c, acts[i], x2, 238, 9);
+    });
+    Art.bubble(c, 50, 225 - 96, 'hunger', 0.5 + 0.5 * Math.sin(t * 2));
+    if (LIVE) requestAnimationFrame(frame);
+  }
+  frame(performance.now() + 700);
+  if (LIVE) requestAnimationFrame(frame);
+
+  // perf: 250 people per frame on an offscreen canvas
+  const g = Gfx.canvas(1200, 400, 1);
+  const crowd = []; for (let i = 0; i < 250; i++) crowd.push(fresh(pick(ALL)));
+  const N = 40; const a = performance.now();
+  for (let f = 0; f < N; f++) {
+    g.c.clearRect(0, 0, 1200, 400);
+    for (let i = 0; i < crowd.length; i++) {
+      g.c.save(); g.c.translate(20 + (i % 50) * 23, 80 + Math.floor(i / 50) * 70);
+      Art.person(g.c, crowd[i], { moving: i % 3 !== 0, phase: f * 0.3 + i, t: f / 60, bags: i % 4, action: i % 7 === 0 ? 'eat' : null, mood: (i * 13) % 100 });
+      g.c.restore();
+    }
+  }
+  const ms = (performance.now() - a) / N;
+  document.getElementById('perf').textContent = 'Perf: 250 × Art.person = ' + ms.toFixed(2) + ' ms per frame.';
+  window.__perf = ms;
+})();
+window.__ready = true;
+</script>
+</body>
+</html>
