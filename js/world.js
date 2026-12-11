@@ -600,5 +600,7 @@ const World = (function () {
     },
   };
 
+  // Methods stay usable when passed around detached (e.g. as callbacks).
+  for (const k of Object.keys(World)) if (typeof World[k] === 'function') World[k] = World[k].bind(World);
   return World;
 })();

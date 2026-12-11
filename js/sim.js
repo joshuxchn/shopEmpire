@@ -394,8 +394,8 @@ const Game = (function () {
           const ev = EVENTS[s.event.key];
           this.emit('event', { key: s.event.key, title: ev.title, text: ev.text });
         }
-        if (crossed(TUNE.OPEN_H * 60)) this.emit('sfx', 'open');
-        if (crossed(TUNE.CLOSE_H * 60)) this._onClose();
+        if (crossed(TUNE.OPEN_H * 60)) { this.emit('sfx', 'open'); this.emit('change'); }
+        if (crossed(TUNE.CLOSE_H * 60)) { this._onClose(); this.emit('change'); }
       }
       if (s.minute >= 1440) {
         s.minute -= 1440;
@@ -1003,7 +1003,6 @@ const Game = (function () {
     fixItem(item, staff) {
       if (!item.broken) return false;
       item.broken = false;
-      item._tech = null;
       this._refreshBroken();
       this.addFx('star', World.itemCX(item), World.floorY(item.floor) - 70);
       if (staff) this.toast(staff.name + ' fixed the ' + ITEMS[item.type].name + '.', 'good');
@@ -1079,8 +1078,14 @@ const Game = (function () {
       if (s.money < 0) {
         if (this._tip('money', 'The till is empty. A loan from the Finance panel can tide you over; closing what does not pay helps too.')) return;
       }
-      if (this.visitors.length >= this.maxVisitors() - 2 && s.floors < s.maxFloors && this.isOpen()) {
+      if (this.visitors.length - this._outLeaving >= this.maxVisitors() - 2 && s.floors < s.maxFloors && this.isOpen()) {
         if (this._tip('full', 'The mall is packed. Add a floor to welcome more visitors.')) return;
+      }
+      // popularity has hit the ceiling for a mall of this size
+      const pb = this.popBreakdown();
+      if (!s.sandbox && pb.cap < 100 && pb.score > pb.cap + 4 && s.popularity > pb.cap - 2.5 && pb.litter + pb.broken + pb.complaints > -3) {
+        const how = s.floors < s.maxFloors ? 'Open more businesses or add a floor' : 'Open more businesses';
+        if (this._tip('size', 'The mall is about as popular as a place this size can get. ' + how + ' to grow further.')) return;
       }
     },
 
@@ -1197,7 +1202,9 @@ const Game = (function () {
       s.money -= d.hire; s.today.spent += d.hire;
       const rec = { id: uid(), kind, name: pick(VISITOR_NAMES), level: 1, assign: null, look: Agent.makeLook(kind) };
       s.staff.push(rec);
-      this.staff.push(new Staff(rec, { walkIn: true }));
+      const a = new Staff(rec, { walkIn: true });
+      this.staff.push(a);
+      this.addFx('puff', a.x, a.y - 22);
       this._staffLists();
       this.emit('sfx', 'hire');
       this.emit('change');
@@ -1333,5 +1340,7 @@ const Game = (function () {
     },
   };
 
+  // Methods stay usable when passed around detached (e.g. `button.onclick = Game.save`).
+  for (const k of Object.keys(Game)) if (typeof Game[k] === 'function') Game[k] = Game[k].bind(Game);
   return Game;
 })();

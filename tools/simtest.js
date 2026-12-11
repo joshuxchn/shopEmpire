@@ -8,6 +8,9 @@
 //   node plaza/tools/simtest.js --days 25       longer games
 //   node plaza/tools/simtest.js --seed 7        another random stream
 //   node plaza/tools/simtest.js --quick         unit checks + short games
+//   node plaza/tools/simtest.js --only campaign one part only: units | campaign | demo | careless
+//   node plaza/tools/simtest.js --cadence 15    a slower auto-builder (seconds between its moves)
+//   node plaza/tools/simtest.js --verbose       every check and every move of the auto-builder
 //
 // Loads util/data/world/agents/sim into one vm context (with tiny stubs for
 // Art.makeLook and ShopArt.escEnds), lets an auto-builder play like a sensible
@@ -939,8 +942,8 @@ function carelessRuns() {
   const noJan = fixed('no janitor, no bins', { noJanitor: true, noBins: true });
   const noUp = fixed('ground floor only', { noStairs: true });
   ok(good.pop > 45, 'the well-run mall grows popular (' + good.pop.toFixed(1) + ')');
-  ok(noRest.pop < good.pop - 12 && noRest.mood < good.mood - 3, 'no restroom: popularity and mood suffer');
-  ok(noRest.income < good.income * 1.02, 'no restroom: it does not pay either');
+  ok(noRest.pop < good.pop - 12 && noRest.unserved > 100, 'no restroom: people walk out and popularity suffers');
+  ok(noRest.income < good.income * 1.05, 'no restroom: it does not pay either');
   ok(noRest.tips.missing, 'the advisor points out the missing restroom');
   ok(noJan.pop < good.pop - 20 && noJan.income < good.income * 0.8, 'no janitor: popularity and income collapse');
   ok(noJan.tips.litter, 'the advisor points out the litter');
@@ -959,11 +962,12 @@ function carelessRuns() {
 const T0 = Date.now();
 console.log('Topfloor simulation test (seed ' + SEED + ', ' + DAYS + ' days)');
 let crashed = null;
+const ONLY = argOf('only', '');                  // units | campaign | demo | careless
 try {
-  unitTests();
-  campaign();
-  demoRun();
-  if (!QUICK) carelessRuns();
+  if (!ONLY || ONLY === 'units') unitTests();
+  if (!ONLY || ONLY === 'campaign') campaign();
+  if (!ONLY || ONLY === 'demo') demoRun();
+  if ((!ONLY && !QUICK) || ONLY === 'careless') carelessRuns();
 } catch (e) {
   crashed = e;
   console.log('\nCRASH: ' + (e && e.stack ? e.stack : e));

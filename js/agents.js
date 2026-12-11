@@ -1002,7 +1002,7 @@ const { Agent, Visitor, Staff } = (function () {
       this.chaseT = 0; this.chaseFloor = -1; this.lostT = 0; this.fxT = rand(1, 3);
       this.skipJob = {};
       const s = Game.s, bw = World.BW();
-      if (opts.walkIn) { this.floor = 0; this.x = -40; this.dir = 1; }
+      if (opts.walkIn) { this.floor = 0; this.x = -26; this.dir = 1; }      // new hires come in through the left door
       else {
         let f = rec.assign !== null && rec.assign !== undefined && rec.assign < s.floors ? rec.assign : 0;
         if (rec.assign === null || rec.assign === undefined) {
@@ -1065,7 +1065,7 @@ const { Agent, Visitor, Staff } = (function () {
           } else if (this.type !== 'guard' && this.type !== 'mascot') {
             // keep an eye out for work while strolling
             this.timer -= dt;
-            if (this.timer <= 0) { this.timer = 1.2; if (this.findJob(true)) this.pickJob(); }
+            if (this.timer <= 0) { this.timer = 1.2; if (this.findJob()) this.pickJob(); }
           }
           break;
         }
@@ -1095,14 +1095,14 @@ const { Agent, Visitor, Staff } = (function () {
       return true;
     }
 
-    // Nearest piece of work for this kind of staff (or null). peek = do not claim it.
-    findJob(peek) {
+    // Nearest piece of work for this kind of staff that nobody else is on (or null).
+    findJob() {
       const costs = World.costsFrom(this.floor, this.x, this.pathOpts());
       let best = null, bc = Infinity, blocked = false;
       if (this.type === 'janitor') {
         for (const l of Game.litter) {
           if (!this.homeFloorOk(l.floor)) continue;
-          if (l.claim && l.claim !== this && !l.claim.gone && l.claim.job === l) continue;
+          if (this.takenByOther(l)) continue;
           if (this.skipJob[l.id] > Game.time) continue;
           const c = costs.to(l.floor, l.x);
           if (!isFinite(c)) { blocked = true; continue; }
@@ -1111,7 +1111,7 @@ const { Agent, Visitor, Staff } = (function () {
       } else if (this.type === 'tech') {
         for (const it of Game.s.items) {
           if (!it.broken || it._dead || !this.homeFloorOk(it.floor)) continue;
-          if (it._tech && it._tech !== this && !it._tech.gone && it._tech.job === it) continue;
+          if (this.takenByOther(it)) continue;
           if (this.skipJob[it.id] > Game.time) continue;
           const c = costs.to(it.floor, World.itemCX(it));
           if (!isFinite(c)) { blocked = true; continue; }
@@ -1119,14 +1119,22 @@ const { Agent, Visitor, Staff } = (function () {
         }
       }
       this._blocked = blocked;
-      if (best && !peek) { if (this.type === 'janitor') best.claim = this; else best._tech = this; }
       return best;
+    }
+    // Is a colleague of the same trade already on this job?
+    takenByOther(job) {
+      const all = Game.staff;
+      for (let i = 0; i < all.length; i++) {
+        const a = all[i];
+        if (a !== this && a.type === this.type && a.job === job && !a.gone) return true;
+      }
+      return false;
     }
 
     pickJob() {
       if (this.inTransit()) { this.timer = 0.2; return; }
       if (this.type === 'janitor' || this.type === 'tech') {
-        const j = this.findJob(false);
+        const j = this.findJob();
         if (j) {
           const tx = this.type === 'janitor' ? j.x : World.itemCX(j) + rand(-8, 8);
           if (this.goTo(j.floor, tx)) { this.job = j; this.setMode('walk'); this.lostT = 0; return; }
