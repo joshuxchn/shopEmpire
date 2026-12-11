@@ -55,6 +55,7 @@ const Art = (() => {
     c.fillStyle = fill; c.fill();
     if (lw) { c.strokeStyle = INK; c.lineWidth = lw; c.stroke(); }
   }
+  function dot(c, x, y, r) { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }
   function ink(c, lw, col) { c.strokeStyle = col || INK; c.lineWidth = lw; c.stroke(); }
   // "outlined stroke": the current path as a coloured line with an ink border
   function ostroke(c, w, col, o) {
@@ -949,20 +950,23 @@ const Art = (() => {
         c.beginPath(); c.ellipse(10.2, 3, 2.3, 4.2, -0.4, 0, TAU); fs(c, col, 1.2);
         c.beginPath(); c.ellipse(-10.8 - sw * 0.6, 3.8, 3.2, 5.2, 0.45, 0, TAU); fs(c, col, 1.3);
         break;
-      case 'afro': curls(c, -0.9, -2.6, 9.3, 4.3, 9); fs(c, col, 1.3); break;
-      case 'perm': curls(c, -0.9, -1.8, 7.9, 3.9, 8); fs(c, col, 1.3); break;
-      case 'mohawk':
-        c.beginPath(); c.moveTo(-8.4, -3.6); c.quadraticCurveTo(-7.4, -15, 0.6, -15); c.quadraticCurveTo(8, -14.4, 8.4, -5.2); c.closePath();
-        fs(c, col, 1.3); break;
+      case 'afro': curls(c, -0.9, -4.4, 8.9, 4.3, 9); fs(c, col, 1.3); break;
+      case 'perm': curls(c, -0.9, -3.2, 7.4, 3.9, 8); fs(c, col, 1.3); break;
     }
   }
   function hairFront(c, L) {
     const s = L.hs;
-    if (s === 'bald' || s === 'mohawk') return;
+    if (s === 'bald') return;
     c.beginPath();
+    if (s === 'mohawk') {
+      c.moveTo(8.6 * Math.cos(PI * 1.74), 8.6 * Math.sin(PI * 1.74));
+      c.quadraticCurveTo(8.4, -13.8, 1.2, -15); c.quadraticCurveTo(-8, -15.6, -10, -5); c.lineTo(-8.26, -2.4);
+      c.arc(0, 0, 8.6, PI * 1.09, PI * 1.74); c.closePath(); fs(c, L.hair, 1.3);
+      return;
+    }
     if (s === 'afro' || s === 'perm') {       // part of the curly mass: no outer outline, only the hairline
-      c.arc(0, 0, 9.6, PI * 0.84, PI * 1.8); fringe(c, L); c.closePath(); c.fillStyle = L.hair; c.fill();
-      c.beginPath(); c.moveTo(9.6 * Math.cos(PI * 1.8), 9.6 * Math.sin(PI * 1.8)); fringe(c, L); ink(c, 1.2);
+      c.arc(0, 0, 10.3, PI * 0.84, PI * 1.8); fringe(c, L); c.closePath(); c.fillStyle = L.hair; c.fill();
+      c.beginPath(); c.moveTo(9.9 * Math.cos(PI * 1.8), 9.9 * Math.sin(PI * 1.8)); fringe(c, L); ink(c, 1.3);
       return;
     }
     if (s === 'balding') {
@@ -985,6 +989,7 @@ const Art = (() => {
       c.arc(0, 0, 9.9, PI * 0.84, PI * 1.8); fringe(c, L);
     }
     c.closePath(); fs(c, L.hair, 1.3);
+    if (s === 'long') { c.fillStyle = L.hair; c.fillRect(-9.3, 0.6, 3.6, 6.6); }
     if (s === 'pigtails') {      // bobbles
       c.beginPath(); c.arc(-8.6, 0.6, 1.6, 0, TAU); fs(c, L.hat2 || K.coral, 1);
     }
@@ -1019,7 +1024,7 @@ const Art = (() => {
         rr(c, -1.9, -15.3, 3.8, 11.1, 1.8); fs(c, lt(col), 1);
         break;
       case 'phones':
-        c.beginPath(); c.moveTo(-4.4, 0.4); c.bezierCurveTo(-7.8, -9.8, -1, -12.6, 3.6, -11.1); ostroke(c, 1.7, c2, 1);
+        c.beginPath(); c.moveTo(-4.7, 0.2); c.bezierCurveTo(-6.6, -6.4, -3.8, -10.5, 1.9, -10.9); ostroke(c, 1.8, c2, 1);
         c.beginPath(); c.ellipse(-4.4, 2.1, 3, 3.6, 0.1, 0, TAU); fs(c, col, 1.2);
         c.beginPath(); c.arc(-4.4, 2.1, 1.2, 0, TAU); c.fillStyle = dk(col); c.fill();
         break;
@@ -1044,6 +1049,9 @@ const Art = (() => {
       c.fillStyle = BLUSH; c.beginPath();
       c.ellipse(-1.3, 4, 1.6, 1, 0, 0, TAU); c.ellipse(7.2, 3.8, 1.2, 0.9, 0, 0, TAU); c.fill();
     }
+    if (L.glasses === 1 && !masked) {
+      c.beginPath(); dot(c, ex1, ey, 2.4); dot(c, ex2, ey, 2.3); c.fillStyle = 'rgba(255,255,255,0.4)'; c.fill();
+    }
     if (masked) {
       rr(c, -3.6, -1.5, 12.4, 5, 2); fs(c, K.night, 1);
       c.fillStyle = K.white; c.beginPath(); c.ellipse(ex1, ey, 1.5, 1.5, 0, 0, TAU); c.ellipse(ex2, ey, 1.4, 1.5, 0, 0, TAU); c.fill();
@@ -1065,8 +1073,7 @@ const Art = (() => {
     }
     const g = L.glasses;
     if (g === 1) {
-      c.beginPath(); c.arc(ex1, ey, 2.4, 0, TAU); c.moveTo(ex2 + 2.3, ey); c.arc(ex2, ey, 2.3, 0, TAU);
-      c.fillStyle = 'rgba(255,255,255,0.3)'; c.fill();
+      c.beginPath(); dot(c, ex1, ey, 2.4); dot(c, ex2, ey, 2.3);
       c.moveTo(ex1 + 2.4, ey - 0.3); c.lineTo(ex2 - 2.3, ey - 0.3); c.moveTo(ex1 - 2.4, ey - 0.4); c.lineTo(-4.8, ey - 1);
       ink(c, 0.9);
     } else if (g === 2 && !masked) {
@@ -1141,7 +1148,7 @@ const Art = (() => {
     const lx = lean * 0.7;
 
     // ---- decide what the hands do ----
-    const sNx = -3.1 + lx, sNy = shY + 2.9, sFx = 4.3 + lx, sFy = shY + 3.1;
+    const sNx = -3.1 + lx, sNy = shY + 2.9, sFx = tw - 0.4 + lx, sFy = shY + 3.1;
     const reach = U * 2 - 0.35;
     const nearBusy = !!carry || (act && act !== 'style');
     let held = nearBusy ? null : (L.held || null);
@@ -1241,13 +1248,13 @@ const Art = (() => {
     }
     // ---- shorts / skirt ----
     if (L.bot === 'shorts') {
-      if (sit) rr(c, -tw + 0.3, hipY - 2.8, tw + 4.6, 5.6, 2.2); else rr(c, -tw + 0.3, hipY - 1.5, tw * 2 - 0.6, 6.6, 2.2);
+      if (sit) rr(c, -tw + 0.3, hipY - 3.4, tw + hFx + T * 1.15 - 1.8, 6.8, 2.6); else rr(c, -tw + 0.3, hipY - 1.5, tw * 2 - 0.6, 6.6, 2.2);
       fs(c, botC, 1.3);
     } else if (L.bot === 'skirt') {
-      if (sit) rr(c, -tw + 0.3, hipY - 3, tw + 7.4, 6, 2.4);
+      if (sit) rr(c, -tw + 0.3, hipY - 3.6, tw + hFx + T * 1.15 + 2.6, 7.6, 2.8);
       else { c.beginPath(); c.moveTo(-tw + 0.4, hipY - 2); c.lineTo(tw - 0.4, hipY - 2); c.lineTo(tw + 2, hipY + 6.4); c.lineTo(-tw - 2, hipY + 6.4); c.closePath(); }
       fs(c, botC, 1.3);
-    } else if (top === 'trench' && sit) { rr(c, -tw + 0.3, hipY - 3, tw + 7, 6, 2.4); fs(c, topC, 1.3); }
+    } else if (top === 'trench' && sit) { rr(c, -tw + 0.3, hipY - 3.6, tw + hFx + T * 1.15 + 2.2, 7.6, 2.8); fs(c, topC, 1.3); }
 
     // ---- torso ----
     const ty0 = shY - 0.8, ty1 = hipY + 1.7;
@@ -1261,7 +1268,7 @@ const Art = (() => {
         break;
       case 'pattern':
         c.fillStyle = L.top2; c.beginPath();
-        c.arc(-2.8, shY + 4.6, 1.2, 0, TAU); c.arc(1.6, shY + 8.6, 1.2, 0, TAU); c.arc(-3.4, shY + 10.4, 1.1, 0, TAU); c.arc(4.2, shY + 3.6, 1, 0, TAU); c.fill();
+        dot(c, -2.8, shY + 4.4, 1.25); dot(c, 1.8, shY + 7.2, 1.25); dot(c, -2.4, shY + 10.2, 1.15); dot(c, 4.3, shY + 3.4, 1); dot(c, 4.2, shY + 11, 1); c.fill();
         break;
       case 'hoodie':
         rr(c, -0.6, hipY - 4.6, tw - 0.2, 3.6, 1.4); ink(c, 0.9, dk(topC));
@@ -1301,7 +1308,7 @@ const Art = (() => {
         c.fillStyle = dk(topC); c.fillRect(-tw + 0.7, hipY - 2.6, tw * 2 - 1.4, 2);
         c.fillStyle = K.yellow; c.fillRect(1.9, hipY - 2.9, 2, 2.6);
         c.beginPath(); c.moveTo(3 + lx, ty0 + 1); c.lineTo(2.6, (sit ? ty1 : hipY + 8.6) - 0.6); ink(c, 0.8);
-        c.fillStyle = INK; c.beginPath(); c.arc(0.8, shY + 6, 0.6, 0, TAU); c.arc(4.8, shY + 6, 0.6, 0, TAU); c.arc(0.8, shY + 9, 0.6, 0, TAU); c.arc(4.8, shY + 9, 0.6, 0, TAU); c.fill();
+        c.fillStyle = INK; c.beginPath(); dot(c, 0.9, shY + 6, 0.65); dot(c, 4.9, shY + 6, 0.65); dot(c, 0.9, shY + 9, 0.65); dot(c, 4.9, shY + 9, 0.65); c.fill();
         break;
       case 'dress':
         c.beginPath(); c.moveTo(-tw + 0.8, hipY - 2.2); c.lineTo(tw - 0.8, hipY - 2.2); ink(c, 1.5, L.top2);
@@ -1331,12 +1338,12 @@ const Art = (() => {
     hairBack(c, L, sw);
     c.beginPath(); c.ellipse(0, 0, 9.2, 8.9, 0, 0, TAU); fs(c, skin, 1.3);
     const s = L.hs;
-    if (s === 'bald' || s === 'crop' || s === 'mohawk' || s === 'bun' || s === 'pony') {
-      c.beginPath(); c.arc(-5, 1.8, 2, 0, TAU); fs(c, skin, 1.1);
-    }
+    if (s === 'bald' || s === 'mohawk') { c.beginPath(); c.arc(-5, 1.8, 2, 0, TAU); fs(c, skin, 1.1); }
     drawFace(c, L, mood, blink, mouth, shut, carry === 'swag');
     hairFront(c, L);
     if (s === 'balding') { c.beginPath(); c.arc(-3.4, 2, 2, 0, TAU); fs(c, skin, 1.1); }
+    else if (s === 'crop' || s === 'bun' || s === 'pony') { c.beginPath(); c.arc(-4.9, 2.6, 1.9, 0, TAU); fs(c, skin, 1.1); }
+    if (s === 'balding') { /* no shine on a bald crown */ }
     else if (s !== 'bald' && s !== 'mohawk' && (!L.hat || L.hat === 'phones' || L.hat === 'visor')) {
       c.beginPath(); c.arc(0, 0, 7.4, PI * 1.3, PI * 1.52); ink(c, 1.5, lt(L.hair));
     }

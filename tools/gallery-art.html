@@ -116,10 +116,12 @@ function kindSheet(kind) {
   const looks = []; for (let i = 0; i < 6; i++) looks.push(fresh(kind));
   const L = looks[0], L2 = looks[1];
   const cw = kind === 'mascot' ? 54 : 44, rh = 70, cols = 9;
+  const PM = kind === 'mascot' ? 1.5 : 1.18 / Math.pow(kscale(kind), 0.7);
   const rows = [
     ['6 random looks, standing', looks.map((l, i) => ({ look: l, pose: { t: i * 0.9 }, label: 'look ' + (i + 1) }))
       .concat([{ look: L2, pose: { moving: true, phase: 1.1 }, label: 'walk ←', flip: true }, { look: looks[2], pose: { moving: true, phase: 4.2, bags: 1 }, label: 'walk →' }])],
-    ['walk cycle, 8 phases', [0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ look: L, pose: { moving: true, phase: i * TAU / 8 }, label: i + '/8' }))],
+    // Art.person multiplies the sim's phase so that small people step faster; divide it out to show one exact cycle
+    ['walk cycle, 8 phases of one stride', [0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ look: L, pose: { moving: true, phase: i * TAU / 8 / PM }, label: i + '/8' }))],
     ['sit · bags · carry', [
       { look: L, pose: { sit: true, t: 1 }, label: 'sit' },
       { look: L, pose: { bags: 1 }, label: '1 bag' }, { look: L, pose: { bags: 2 }, label: '2 bags' }, { look: L, pose: { bags: 3 }, label: '3 bags' },
