@@ -916,6 +916,11 @@ const { Agent, Visitor, Staff } = (function () {
       this.stranded = !this.goTo(0, this.exitX);
       this.strandT = 0;
       if (reason === 'done' && !this.thief) this.addMood(3);
+      // wear the verdict on the way out, so the player can read the crowd at the doors
+      if (!this.thief && !this.vip && chance(0.5)) {
+        if (this.mood >= 82) this.say('happy', 2.6);
+        else if (this.mood <= 38) this.say(this.mood <= 22 ? 'angry' : 'sad', 2.6);
+      }
     }
 
     tickLeave(dt) {

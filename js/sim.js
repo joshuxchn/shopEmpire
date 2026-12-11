@@ -47,6 +47,7 @@ const Game = (function () {
     ARRIVING_WEIGHT: 0.5,         // share of people still walking in that does NOT count towards the visitor cap
     DEMO_POP: 60,
     DEMO_NIGHT: 0.45,             // demo mall never closes; night arrivals are thinner
+  DEMO_FILL: 0.72,              // the title-screen mall is kept lively but not jam-packed
     MAX_STAFF: 40,
     UNDO_SECS: 12,                // full refund when demolishing something just built
     FX_MAX: 160,
@@ -533,7 +534,7 @@ const Game = (function () {
     _arrivals(dt) {
       const perSec = this.arrivalRate() * TUNE.MIN_PER_SEC / 60;
       this._arrAcc += perSec * dt;
-      const max = this.maxVisitors();
+      const max = this.maxVisitors() * (this.s.demo ? SIM.DEMO_FILL : 1);
       while (this._arrAcc >= 1) {
         this._arrAcc -= 1;
         // only people inside the building take up room (those still on the way in count half)
