@@ -949,7 +949,7 @@ const ShopArt = (() => {
   // slanted produce crate; x = left
   function crate(c, x, y, w, h, kinds, seed, col) {
     const R = mulberry32(seed || 8), r = 2.6, n = Math.floor((w - 2) / (r * 2 - 0.4));
-    for (let row = 1; row >= 0; row--) for (let i = 0; i < n - row; i++) fruit(c, x + 1.5 + r + row * r + i * (r * 2 - 0.4), y - h + 2.2 - row * 3.2 + r, r, kinds[(i + row) % kinds.length]);
+    for (let row = 1; row >= 0; row--) for (let i = 0; i < n - row; i++) fruit(c, x + 1.5 + r + row * r + i * (r * 2 - 0.4), y - h + 1.6 - row * 3.6, r, kinds[(i + row) % kinds.length]);
     void R;
     bx(c, x, y - h, w, h, col || WOOD, 1, 1.1);
     rc(c, x + 1, y - h * 0.55, w - 2, 1, sd(col || WOOD, -0.25));
@@ -1490,18 +1490,21 @@ const ShopArt = (() => {
     ln(c, [x - 4.7, y - 2.6, x + 4.7, y - 2.6], al(INK, 0.3), 0.8);
   }
   FILL.toys = function (c, x, y, w, h, R, full) {
+    const k = clamp(h / 14, 0.85, 1.3);
+    c.save(); c.translate(x, y); c.scale(k, k); x = 0; y = 0; w /= k;
     const T = [
       (cc, px, py) => teddy(cc, px, py, 0.62), (cc, px, py) => robot(cc, px, py, 0.62), (cc, px, py) => rocketToy(cc, px, py, 0.56),
       (cc, px, py) => duck(cc, px - 0.6, py, 0.74), (cc, px, py) => blocks(cc, px, py, 0.62), (cc, px, py) => rings(cc, px, py, 0.66),
       (cc, px, py) => toyCar(cc, px, py, 0.64, POP[(R() * 8) | 0]), (cc, px, py) => ball(cc, px, py - 3.6, 3.6, 'beach'),
     ];
     let px = x + 5;
-    while (px < x + w - 4) { const k = (R() * T.length) | 0; if (R() <= full + 0.05) T[k](c, px, y); px += 9.4 + R() * 1.4; }
+    while (px < x + w - 4) { const q = (R() * T.length) | 0; if (R() <= full + 0.12) T[q](c, px, y); px += 9.2 + R() * 1.2; }
+    c.restore();
   };
   FILL.shoes = function (c, x, y, w, h, R, full) {
     const kinds = ['sneaker', 'boot', 'heel', 'loafer', 'sneaker'], cols = ['#e84855', '#3d5a80', '#f2a541', '#2b2230', '#ff7eb6', '#5cc46b', '#8f6239', '#f4f1ea', '#9d4edd'];
-    const n = Math.floor(w / 13.4);
-    for (let i = 0; i < n; i++) if (R() <= full + 0.08) shoe(c, x + 6.7 + i * 13.4 + (w - n * 13.4) / 2, y, kinds[(R() * kinds.length) | 0], cols[(R() * cols.length) | 0], 0.94);
+    const n = Math.floor(w / 14);
+    for (let i = 0; i < n; i++) if (R() <= full + 0.1) shoe(c, x + 7 + i * 14 + (w - n * 14) / 2, y, kinds[(R() * kinds.length) | 0], cols[(R() * cols.length) | 0], 1.12);
   };
   function headphones(c, x, y, col) {             // standing on y
     c.beginPath(); c.arc(x, y - 5, 4.6, Math.PI * 1.05, Math.PI * 1.95); c.strokeStyle = INK; c.lineWidth = 2.4; c.stroke(); c.strokeStyle = col; c.lineWidth = 1.1; c.stroke();
@@ -1672,12 +1675,9 @@ const ShopArt = (() => {
     },
     hang(c, e) {
       if (e.L < 2) return;
-      const x = 21, y = TOP + CORN + 30;
-      ln(c, [x - 5, y - 4, x, TOP + CORN + 6, x + 5, y - 4], INK, 0.8); ln(c, [x, TOP + CORN, x, TOP + CORN + 6], INK, 0.9);
-      for (const d of [-4.6, -1.5, 2, 4.8]) { c.beginPath(); c.moveTo(x + d, y); c.quadraticCurveTo(x + d * 1.3, y + 6, x + d * 1.1, y + 9 + Math.abs(d)); c.strokeStyle = '#3f8f4d'; c.lineWidth = 1.1; c.stroke(); }
-      bloom(c, x - 4, y - 4.4, 2.4, '#ff7eb6'); bloom(c, x + 0.6, y - 5.6, 2.4, '#ffd23f'); bloom(c, x + 4.6, y - 4, 2.4, '#e84855');
-      dome(c, x, y - 3.6, 6.4, 4.6, 1, '#c98a4b', 1);
-      ln(c, [x - 5.6, y - 1.6, x + 5.6, y - 1.6], WOOD_D, 0.8);
+      c.beginPath(); c.moveTo(5, -86); c.quadraticCurveTo(19.5, -80, 34, -86); c.strokeStyle = '#3f8f4d'; c.lineWidth = 1.2; c.stroke();
+      const cols = ['#ff7eb6', '#ffd23f', '#e84855', '#ffffff', '#9d4edd'];
+      for (let i = 0; i < 6; i++) { const t = (i + 0.5) / 6, x = lerp(5, 34, t), y = -86 + 12 * t * (1 - t); el(c, x + 1.6, y + 1.2, 1.5, 0.8, '#5cc46b', 0.5, INK, 0.5); bloom(c, x, y, 1.9, cols[i % cols.length]); }
     },
     front(c, e) {
       const x = e.kx;
@@ -1697,8 +1697,8 @@ const ShopArt = (() => {
     frame: { wall: '#fff3b0', pattern: PAT.confetti(['#f25f5c', '#247ba0', '#70c1b3', '#ffb703'], 9, 5), wain: '#70c1b3', wainKind: 'panel', floor: '#ffe08a', floorKind: 'foam' },
     back(c, e) {
       const L = e.L, f = e.full;
-      shelves(c, 4, -6, 31, 64, { col: '#f25f5c', back: '#ffe3c2', rows: 3, fill: FILL.toys, seed: 12, full: f });
-      shelves(c, 37, -6, 31, 64, { col: '#247ba0', back: '#d7ecf7', rows: 3, fill: FILL.toys, seed: 19, full: f });
+      shelves(c, 4, -6, 64, 64, { col: '#f25f5c', back: '#ffe3c2', rows: 3, fill: FILL.toys, seed: 12, full: f });
+      rc(c, 35, -68.6, 2, 61.6, '#f25f5c'); ln(c, [35, -68.6, 35, -7], al(INK, 0.5), 0.8); ln(c, [37, -68.6, 37, -7], al(INK, 0.5), 0.8);
       picture(c, 76, -88, 22, 20, 'rocket', '#247ba0');
       wallShelf(c, 72, -58, 33, WOOD, (cc, sx, sy) => { teddy(cc, sx + 7, sy, 0.8); blocks(cc, sx + 18, sy, 0.72); if (L >= 2) robot(cc, sx + 27, sy, 0.78); else duck(cc, sx + 26, sy, 0.8); });
       if (L >= 2) { balloons(c, 12, -70, ['#f25f5c', '#ffd23f', '#70c1b3', '#247ba0']); balloons(c, 62, -70, ['#ff7eb6', '#3d8bd9', '#ffb703', '#5cc46b']); }
@@ -1812,8 +1812,9 @@ const ShopArt = (() => {
     room: true, icon: 'shoes', bunt: 'flags',
     frame: { wall: '#e8eef5', pattern: PAT.hstripes('#dce5ef', 12, 5), wain: '#3d5a80', wainKind: 'panel', floor: '#c9d5e2', floorKind: 'tile' },
     back(c, e) {
-      const L = e.L, f = e.full, rows = L >= 2 ? 4 : 3;
-      for (let r = 0; r < rows; r++) wallShelf(c, 6, -40 - r * 14, 58, '#f4f1ea', FILL.shoes, 9, 50 + r, f);
+      const L = e.L, f = e.full;
+      for (let r = 0; r < 3; r++) wallShelf(c, 5, -38 - r * 16, 59, '#f4f1ea', FILL.shoes, 9, 50 + r, f);
+      if (L >= 2) { bx(c, 8, -88, 22, 12, '#e84855', 2, 1); tx(c, 'NEW', 19, -81.8, 6.4, CREAM, 700); }
       // try-on seat with an open box
       bx(c, 17, -10.5, 4, 4.5, WOOD_D, 0.5, 0.9); bx(c, 45, -10.5, 4, 4.5, WOOD_D, 0.5, 0.9);
       bx(c, 14, -16.5, 38, 6.5, '#3d5a80', 3, 1.2); rc(c, 17, -15.6, 32, 1.1, al(WHITE, 0.3));
@@ -1863,7 +1864,7 @@ const ShopArt = (() => {
       tx(c, 'DEALS', 196, -81, 5.4, '#e84855', 700);
       for (let i = 0; i < 3; i++) { rc(c, 187, -76 + i * 4.6, 10, 1.3, al(INK, 0.5)); rc(c, 200, -76 + i * 4.6, 5, 1.3, '#2a9d8f'); }
     },
-    hang(c, e) { const xs = e.L >= 2 ? [26, 94, 160] : [26, 94]; for (const x of xs) lamp(c, x, 12, 'tube', 15); },
+    hang(c, e) { for (const x of [28, 184]) lamp(c, x, 12, 'tube', 15); },
     front(c, e) {
       const x = e.kx;
       counter(c, x, 36, { col: '#2a9d8f', top: '#3a3346', style: 'band', col2: '#e9c46a' });
@@ -1901,7 +1902,6 @@ const ShopArt = (() => {
       // trophies behind the counter
       wallShelf(c, 106, -62, 34, WOOD, (cc, sx, sy) => { trophy(cc, sx + 6, sy, 1); trophy(cc, sx + 16, sy, 1.25); if (L >= 2) trophy(cc, sx + 26, sy, 1); });
       pennant(c, 108, -86, '#f77f00', '#003049');
-      if (L >= 3) pennant(c, 116, -76, '#003049', '#f77f00');
     },
     front(c, e) {
       const x = e.kx;
@@ -2178,7 +2178,7 @@ const ShopArt = (() => {
   }
 
   function marqueeBulbs() {
-    const out = [], x0 = 88, x1 = 164, y0 = -86, y1 = -66;
+    const out = [], x0 = 88, x1 = 164, y0 = -83, y1 = -63;
     for (let x = x0 + 3; x <= x1 - 3; x += 5.4) { out.push(x, y0 + 2.4); out.push(x, y1 - 2.4); }
     for (let y = y0 + 7.6; y <= y1 - 7; y += 5.2) { out.push(x0 + 2.4, y); out.push(x1 - 2.4, y); }
     return out;
@@ -2190,23 +2190,25 @@ const ShopArt = (() => {
     back(c, e) {
       const L = e.L, kx = e.kx;
       // ticket booth (back half: dome, side walls and the warm interior)
-      bx(c, kx - 20, -78, 40, 72, '#c1272d', 2, 1.2);
-      dome(c, kx, -78, 20, 11, -1, '#c1272d', 1.2);
-      dome(c, kx, -78.5, 14, 7, -1, GOLD, 0.9);
-      star(c, kx, -82, 3, CREAM, 0.8);
-      c.fillStyle = Gfx.lin(c, 0, -72, 0, -26, [[0, '#6a3a24'], [1, '#3a1c12']]); c.fillRect(kx - 14, -72, 28, 46);
-      glow(c, kx, -66, 14, LAMP, 0.6); ci(c, kx, -70, 2, '#fff3b0', 0.7);
+      bx(c, kx - 20, -64, 40, 58, '#c1272d', 2, 1.2);
+      dome(c, kx, -64, 20, 12, -1, '#c1272d', 1.2);
+      dome(c, kx, -64.5, 14, 8, -1, GOLD, 0.9);
+      star(c, kx, -68.5, 3.2, CREAM, 0.8);
+      c.fillStyle = Gfx.lin(c, 0, -58, 0, -26, [[0, '#6a3a24'], [1, '#3a1c12']]); c.fillRect(kx - 14, -58, 28, 32);
+      glow(c, kx, -52, 14, LAMP, 0.6); ci(c, kx, -55.5, 1.8, '#fff3b0', 0.7);
+      bx(c, kx - 13, -86, 26, 12, '#2b0a0e', 2, 1); tx(c, 'OPEN', kx, -79.8, 6, '#ffd23f', 700);
+      ln(c, [kx - 8, -74, kx - 8, -70], INK, 0.8); ln(c, [kx + 8, -74, kx + 8, -70], INK, 0.8);
       // posters
       picture(c, 60, -86, 24, 34, 'rocket', GOLD);
       picture(c, 170, -86, 24, 34, 'ghost', GOLD);
       // doors
-      bx(c, 96, -62, 60, 62, '#2b0a0e', [3, 3, 0, 0], 1.3);
+      bx(c, 96, -60, 60, 60, '#2b0a0e', [3, 3, 0, 0], 1.3);
       door(c, 99.5, 0, 26, 56, { col: '#7a1420', frame: '#5a1018', win: 'port', glass: '#ffd98a', rim: GOLD, knob: 1, bar: GOLD, kick: GOLD_D });
       door(c, 126.5, 0, 26, 56, { col: '#7a1420', frame: '#5a1018', win: 'port', glass: '#ffd98a', rim: GOLD, knob: -1, bar: GOLD, kick: GOLD_D });
       // marquee over the doors
-      bx(c, 88, -86, 76, 20, GOLD, 3, 1.3);
-      bx(c, 93, -81, 66, 10, CREAM, 1.5, 1);
-      tx(c, 'NOW SHOWING', 126, -75.8, 6.2, '#8d0801', 700);
+      bx(c, 88, -83, 76, 20, GOLD, 3, 1.3);
+      bx(c, 93, -78, 66, 10, CREAM, 1.5, 1);
+      tx(c, 'NOW SHOWING', 126, -72.8, 6.2, '#8d0801', 700);
       c.fillStyle = '#b98a2e';
       for (let i = 0; i < MBULBS.length; i += 2) { c.beginPath(); c.arc(MBULBS[i], MBULBS[i + 1], 1.3, 0, TAU); c.fill(); }
       // popcorn machine on the right
@@ -2228,16 +2230,15 @@ const ShopArt = (() => {
     hang(c, e) { if (e.L >= 3) { lamp(c, 70, 10, 'spot', GOLD); lamp(c, 182, 10, 'spot', GOLD); } },
     front(c, e) {
       const kx = e.kx;
-      c.fillStyle = al('#cdeefa', 0.22); c.fillRect(kx - 14, -72, 28, 44);
-      shine(c, kx - 14, -72, 28, 44, 0.22);
-      c.strokeStyle = GOLD; c.lineWidth = 1.6; c.strokeRect(kx - 14, -72, 28, 44);
-      ln(c, [kx - 14, -50, kx + 14, -50], GOLD, 1.2);
-      ci(c, kx, -40, 3, null, 1, GOLD_D);
-      bx(c, kx - 21, -78, 7, 72, '#c1272d', [2, 0, 0, 2], 1.2); bx(c, kx + 14, -78, 7, 72, '#c1272d', [0, 2, 2, 0], 1.2);
-      bx(c, kx - 22, -27, 44, 27, '#a51d24', [2, 2, 0, 0], 1.3);
-      bx(c, kx - 19, -30, 38, 3.6, GOLD_L, 1.2, 1.1);
-      bx(c, kx - 14, -20, 28, 9, GOLD, 1.5, 1);
-      tx(c, 'TICKETS', kx, -15.3, 5.6, '#5a1018', 700);
+      c.fillStyle = al('#cdeefa', 0.2); c.fillRect(kx - 14, -58, 28, 32);
+      shine(c, kx - 14, -58, 28, 32, 0.2);
+      c.strokeStyle = GOLD; c.lineWidth = 1.6; c.strokeRect(kx - 14, -58, 28, 32);
+      ci(c, kx, -33, 2.6, null, 1, GOLD_D);
+      bx(c, kx - 21, -64, 7, 58, '#c1272d', [2, 0, 0, 2], 1.2); bx(c, kx + 14, -64, 7, 58, '#c1272d', [0, 2, 2, 0], 1.2);
+      bx(c, kx - 22, -24, 44, 24, '#a51d24', [2, 2, 0, 0], 1.3);
+      bx(c, kx - 19, -27, 38, 3.6, GOLD_L, 1.2, 1.1);
+      bx(c, kx - 14, -18, 28, 9, GOLD, 1.5, 1);
+      tx(c, 'TICKETS', kx, -13.3, 5.6, '#5a1018', 700);
     },
     live(c, e, t) {
       const k = Math.floor(t * 7) % 3;
@@ -2262,7 +2263,7 @@ const ShopArt = (() => {
         ci(c, x, -42, 6.2, L >= 3 ? GOLD_L : WHITE, 1.1, L >= 3 ? GOLD_D : INK);
         picto(c, x, -41.6, i === 1, i ? '#c9184a' : '#2b6c8a');
       });
-      if (L >= 2) { potPlant(c, 4.6, -6, 0.5, 'snake', '#f4f1ea'); potPlant(c, 67.4, -6, 0.5, 'snake', '#f4f1ea'); picture(c, 27, -86, 18, 16, 'leaf', '#2b6c8a'); }
+      if (L >= 2) { potPlant(c, 4.6, -6, 0.5, 'snake', '#f4f1ea'); potPlant(c, 67.4, -6, 0.5, 'snake', '#f4f1ea'); picture(c, 28, -78, 16, 14, 'leaf', '#2b6c8a'); }
     },
   };
 
@@ -2541,14 +2542,10 @@ const ShopArt = (() => {
       const tread = L >= 2 ? '#c94b4b' : WOOD_L, riser = L >= 2 ? '#9e3434' : WOOD, str = '#5b6b8c', rail = L >= 3 ? GOLD : WOOD_D;
       rc(c, 56, -FH, x1 - 56, SLAB, '#2b2230');
       rc(c, 56, -FH + SLAB - 2, x1 - 56, 2, al(WHITE, 0.08));
-      // stringer
-      const lift = 12 * (x1 - x0) / FH;
-      pg(c, [x0 - 3, 0, x0 - 3, -2, x1, -FH - 2, W, -FH - 2, W, -FH + 9, x1 + 2, -FH + 11, x0 + lift, 0], str, 1.2);
-      ln(c, [x0 + lift + 3, -2, x1 + 1, -FH + 8.4], al(WHITE, 0.22), 1);
       // the steps
       for (let i = 0; i < n; i++) {
         const a = x0 + i * run, top = -(i + 0.5) * rise;
-        rc(c, a, top, run + 0.5, rise, riser);
+        rc(c, a, top, run + 0.5, rise + 4, riser);
         rc(c, a, top, run + 0.5, 2.6, tread);
         rc(c, a, top, run + 0.5, 0.8, al(WHITE, 0.4));
         ln(c, [a, top, a, top + rise], al(INK, 0.45), 0.8);
@@ -2558,6 +2555,11 @@ const ShopArt = (() => {
       for (let i = 0; i < n; i++) { const a = x0 + i * run, top = -(i + 0.5) * rise; c.lineTo(a, top + (i ? rise : rise * 0.5)); c.lineTo(a, top); c.lineTo(a + run, top); }
       c.lineTo(x1, -FH); c.lineTo(W, -FH);
       c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke();
+      // stringer (side board) in front of the step blocks
+      const k = (x1 - x0) / FH, t0 = rise / 2 + 0.5, t1 = t0 + 12;
+      pg(c, [x0 + t0 * k, 0, x1, -FH + t0, W, -FH + t0, W, -FH + t1, x1, -FH + t1, x0 + t1 * k - t1 * k + (t1 - 0) * k, 0], str, 1.2);
+      ln(c, [x0 + t0 * k + 3, -1.6, x1, -FH + t0 + 1.4], al(WHITE, 0.25), 1);
+      if (L >= 3) ln(c, [x0 + t0 * k + 10, -5, x1, -FH + t0 + 5], GOLD, 1.2);
       // railing: newel, balusters, handrail
       const hy = 30, xEnd = x0 + (FH - 2 - hy) * (x1 - x0) / FH, yAt = x => -FH * (x - x0) / (x1 - x0);
       for (let i = 1; i < n; i += 2) {
@@ -2578,7 +2580,7 @@ const ShopArt = (() => {
   function escY(x) { return -FH * (x - ES.x0) / (ES.x1 - ES.x0); }
   function escTruss(c, W) {
     const x0 = ES.x0, x1 = ES.x1, xb = x0 + 18 * (x1 - x0) / FH;
-    c.beginPath(); c.moveTo(x0 - 4, 0); c.lineTo(x0 - 4, -3); c.lineTo(x0 + 2, -3); c.lineTo(x1, -FH - 3); c.lineTo(W, -FH - 3);
+    c.beginPath(); c.moveTo(x0 + 2, 0); c.lineTo(x1, -FH + 2); c.lineTo(W, -FH + 2);
     c.lineTo(W, -FH + 16); c.lineTo(x1 + 4, -FH + 18); c.lineTo(xb, 0); c.closePath();
   }
   DEFS.escalator = {
@@ -2601,29 +2603,33 @@ const ShopArt = (() => {
       glass(); paint(c, null, 1, al(INK, 0.7));
       if (L >= 2) { c.strokeStyle = al('#4cc9f0', 0.9); c.lineWidth = 1.4; c.beginPath(); c.moveTo(x0 - 2, -6); c.lineTo(xl - 1, -FH + 2); c.stroke(); }
       c.beginPath(); c.moveTo(x0 - 3, -6); c.quadraticCurveTo(x0 - 11, -6, x0 - 11, -19); c.quadraticCurveTo(x0 - 11, -31, x0, -31); c.lineTo(xt + 1, -FH + 0.4);
-      c.strokeStyle = INK; c.lineWidth = 3.8; c.stroke(); c.strokeStyle = '#3a3346'; c.lineWidth = 2.2; c.stroke();
-      // truss side cladding
+      c.strokeStyle = INK; c.lineWidth = 3.2; c.stroke(); c.strokeStyle = '#4a4058'; c.lineWidth = 1.7; c.stroke();
+      // step channel (live draws the moving steps in it; the truss in the front layer hides their lower half)
+      pg(c, [x0 - 2, -3, x1, -FH - 3, x1 + 8, -FH + 10, x0 + 10, 0], '#3a3346', 0);
+    },
+    front(c, e, broken) {
+      const L = e.L, W = e.W, x0 = ES.x0, x1 = ES.x1, side = L >= 3 ? '#d7dee6' : '#c9d3dd';
       escTruss(c, W); c.fillStyle = side; c.fill();
       c.save(); escTruss(c, W); c.clip();
       c.strokeStyle = sd(side, -0.16); c.lineWidth = 0.9; c.beginPath();
       for (let x = x0 + 14; x < W; x += 16) { c.moveTo(x, escY(x) + 20); c.lineTo(x + 4, escY(x) - 4); }
       c.stroke();
-      // step channel (live draws the moving steps in it)
-      c.beginPath(); c.moveTo(x0 - 4, -3.5); c.lineTo(x1, -FH - 3.5); c.lineTo(x1, -FH + 7); c.lineTo(x0 + 8, 6); c.closePath(); c.fillStyle = '#3a3346'; c.fill();
-      c.beginPath(); c.moveTo(x0 + 14, 0); c.lineTo(x1 + 6, -FH + 14.5); c.strokeStyle = al(WHITE, 0.35); c.lineWidth = 1.2; c.stroke();
-      if (L >= 3) { c.beginPath(); c.moveTo(x0 + 17, 0); c.lineTo(x1 + 8, -FH + 13); c.strokeStyle = GOLD; c.lineWidth = 1.6; c.stroke(); }
+      c.beginPath(); c.moveTo(x0 + 4, 0); c.lineTo(x1 + 2, -FH + 4.5); c.strokeStyle = al(WHITE, 0.5); c.lineWidth = 1.2; c.stroke();
+      c.beginPath(); c.moveTo(x0 + 14, 0); c.lineTo(x1 + 6, -FH + 14.5); c.strokeStyle = al(INK, 0.15); c.lineWidth = 1.2; c.stroke();
+      if (L >= 3) { c.beginPath(); c.moveTo(x0 + 9, 0); c.lineTo(x1 + 4, -FH + 9.5); c.strokeStyle = GOLD; c.lineWidth = 1.6; c.stroke(); }
+      if (broken) { c.fillStyle = al('#241a2e', 0.34); c.fillRect(0, -FH, W, FH); }
       c.restore();
       escTruss(c, W); paint(c, null, 1.3);
       // comb plates at both landings
-      bx(c, 0, -3, x0 + 4, 3, STEEL, 0.6, 1); bx(c, x1 - 4, -FH - 3, W - x1 + 4, 3, STEEL, 0.6, 1);
-      for (const q of [[3, -1.5], [x1 + 2, -FH - 1.5]]) for (let k = 0; k < 3; k++) rc(c, q[0] + k * 3, q[1], 1.6, 0.8, '#ffd23f');
+      bx(c, 0, -2.4, x0 + 5, 2.4, STEEL, 0.6, 1); bx(c, x1 - 5, -FH - 2.4, W - x1 + 5, 2.4, STEEL, 0.6, 1);
+      for (const q of [[2.5, -1.4], [x1 + 1, -FH - 1.4]]) for (let k = 0; k < 3; k++) rc(c, q[0] + k * 3, q[1], 1.6, 0.8, '#ffd23f');
     },
     live(c, e, t, it) {
       const x0 = ES.x0, x1 = ES.x1, run = 6.2, rise = run * FH / (x1 - x0), sp = it.broken ? 0 : 13;
       const ph = (t * sp) % run;
       c.save(); c.beginPath(); c.rect(x0 - 2, -FH - 4, x1 - x0 + 4, FH + 4); c.clip();
       c.beginPath();
-      for (let x = x0 - run + ph; x < x1; x += run) { const y = escY(x + run / 2) - 1; c.rect(x, y, run, rise); }
+      for (let x = x0 - run + ph; x < x1; x += run) { const y = escY(x + run / 2) - 1; c.rect(x, y, run, rise + 4); }
       c.fillStyle = '#9aa7b6'; c.fill();
       c.beginPath();
       for (let x = x0 - run + ph; x < x1; x += run) { const y = escY(x + run / 2) - 1; c.moveTo(x, y); c.lineTo(x + run, y); }
@@ -2719,8 +2725,7 @@ const ShopArt = (() => {
     o = o || {};
     const layer = o.layer || 'all', d = clamp(+o.doors || 0, 0, 1), x = CAR.x, w = CAR.w, h = CAR.h;
     if (layer !== 'front') {
-      ln(c, [33, -h - 4, 33, -h - 14], '#2b2230', 1.2); ln(c, [39, -h - 4, 39, -h - 14], '#2b2230', 1.2);
-      bx(c, x + 16, -h - 5, w - 32, 5.4, '#3a4258', 1, 1);
+      bx(c, x + 16, -h - 3, w - 32, 3.4, '#3a4258', 1, 1);
       rc(c, x, -h, w, h, al('#e9f6fb', 0.34));
       c.strokeStyle = al(WHITE, 0.55); c.lineWidth = 1; c.beginPath();
       c.moveTo(x + w / 3, -h + 7); c.lineTo(x + w / 3, -4); c.moveTo(x + w * 2 / 3, -h + 7); c.lineTo(x + w * 2 / 3, -4); c.stroke();

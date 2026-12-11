@@ -219,24 +219,28 @@ if (!ONLY) (function variants() {
 if (!ONLY) (function shafts() {
   const FLOORS = 3, cols = [['doors 0 (closed), ground floor', 0, 0], ['doors 0.5, floor 1', 1, 0.5], ['doors 1 (open), floor 2', 2, 1], ['moving between floors', 0.45, 0], ['animated', -1, -1]];
   const colW = 2 * CELL + 70, H = FLOORS * FLOOR_H + 30;
+  // a stand-in for Game.shafts so the floor indicators follow the car (the real game provides this)
+  if (typeof Game === 'undefined') window.Game = { shafts: [] };
+  const SH = cols.map((col, i) => { const items = []; for (let f = 0; f < FLOORS; f++) items.push({ type: 'elevator', level: 1, id: 40 + i * 3 + f, w: 2, floor: f }); const sh = { items, car: { floor: 0, dir: 0 } }; Game.shafts.push(sh); return sh; });
   const sec = section('shaft', 'Elevator: three stacked sections make one shaft; the car is drawn by the renderer', 'Order here: slabs → section back → live → section front → car back → riders → car front.', (16 + cols.length * colW) * Z, (H + 14) * Z, (c, t) => {
     cols.forEach((col, i) => {
       const x0 = 16 + i * colW + 24;
       c.save(); c.translate(x0 * Z, (H - 8) * Z); c.scale(Z, Z);
       for (let f = 0; f < FLOORS; f++) { c.save(); c.translate(-24, -f * FLOOR_H); backdrop(c, 2 * CELL + 48); c.restore(); }
+      let fl = col[1], doors = col[2], dir = 0;
+      if (fl < 0) {                                  // a little SCAN ride
+        const cyc = (t * 0.22) % 2, p = cyc < 1 ? cyc : 2 - cyc, seg = p * (FLOORS - 1), f0 = Math.round(seg);
+        const near = Math.abs(seg - f0);
+        fl = near < 0.18 ? f0 : seg; doors = near < 0.18 ? Math.min(1, (0.18 - near) * 14) : 0; dir = near < 0.18 ? 0 : (cyc < 1 ? 1 : -1);
+      } else if (fl % 1) dir = 1;
+      SH[i].car.floor = Math.round(fl); SH[i].car.dir = dir;
       for (let f = 0; f < FLOORS; f++) {
         c.save(); c.translate(0, -f * FLOOR_H);
-        const it = { type: 'elevator', level: 1, id: f, w: 2 };
+        const it = SH[i].items[f];
         const sb = ShopArt.sprite('elevator', 1, 'back'); c.drawImage(sb.canvas, sb.x, sb.y, sb.w, sb.h);
         ShopArt.live(c, it, t);
         const sf = ShopArt.sprite('elevator', 1, 'front'); c.drawImage(sf.canvas, sf.x, sf.y, sf.w, sf.h);
         c.restore();
-      }
-      let fl = col[1], doors = col[2];
-      if (fl < 0) {                                  // a little SCAN ride
-        const cyc = (t * 0.22) % 2, p = cyc < 1 ? cyc : 2 - cyc, seg = p * (FLOORS - 1), f0 = Math.round(seg);
-        const near = Math.abs(seg - f0);
-        fl = near < 0.18 ? f0 : seg; doors = near < 0.18 ? Math.min(1, (0.18 - near) * 14) : 0;
       }
       carAt(c, -fl * FLOOR_H, doors, t, 3);
       // people waiting beside the door
