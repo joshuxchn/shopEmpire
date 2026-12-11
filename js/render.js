@@ -97,7 +97,7 @@ const Render = (() => {
   // OFFSCREEN HELPERS
   // ============================================================
   function mk(w, h) {
-    const cn = document.createElement('canvas');
+    const cn = Gfx.watch(document.createElement('canvas'));
     cn.width = Math.max(1, Math.ceil(w)); cn.height = Math.max(1, Math.ceil(h));
     return cn;
   }
@@ -638,34 +638,9 @@ const Render = (() => {
   // ============================================================
   // AMBIENT TRAFFIC
   // ============================================================
+  // background traffic was removed: only the bus (which brings visitors) drives on the road
   const cars = [];
-  let _carT = 0;
-  function tickCars(dt) {
-    if (!Game.s) return;
-    const BW = World.BW(), lo = Math.min(view.l, -OUTSIDE) - 260, hi = Math.max(view.r, BW + OUTSIDE) + 260;
-    _carT -= dt;
-    const dens = 0.35 + 0.65 * L.day;
-    if (_carT <= 0 && cars.length < 9) {
-      _carT = rand(1.5, 4.5) / dens;
-      const dir = chance(0.5) ? 1 : -1;
-      const x = dir > 0 ? lo : hi;
-      let clear = true;
-      for (const o of cars) if (o.dir === dir && Math.abs(o.x - x) < 140) clear = false;
-      if (clear) cars.push({ look: Art.makeCar(), dir, x, v: rand(70, 110), want: rand(70, 110), t: rand(0, 10) });
-    }
-    const b = Game.bus;
-    for (let i = cars.length - 1; i >= 0; i--) {
-      const o = cars[i];
-      // keep a gap to whatever drives ahead in the same lane
-      let gap = Infinity;
-      for (const q of cars) if (q !== o && q.dir === o.dir) { const d = (q.x - o.x) * o.dir; if (d > 0 && d < gap) gap = d; }
-      if (b && o.dir > 0) { const d = (b.x - o.x); if (d > 0) gap = Math.min(gap, d - 45); }
-      const target = gap < 100 ? Math.max(0, (gap - 95) * 2) : o.want;
-      o.v = approach(o.v, Math.min(target, o.want), 160 * dt);
-      o.x += o.v * o.dir * dt; o.t += o.v * dt / 40;
-      if (o.x < lo - 100 || o.x > hi + 100) cars.splice(i, 1);
-    }
-  }
+  function tickCars() {}
 
   // ============================================================
   // CAMERA
@@ -757,7 +732,8 @@ const Render = (() => {
   };
   R.resize = function () {
     if (!cv) return;
-    dpr = Math.min(3, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    // the backing store is capped at 1.5x: sharp enough on retina, and about half the pixels of 2x
+    dpr = Math.min(R.maxDpr || 1.5, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
     const r = cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
     W = Math.max(1, Math.round((r && r.width) || cv.clientWidth || window.innerWidth));
     H = Math.max(1, Math.round((r && r.height) || cv.clientHeight || window.innerHeight));
@@ -785,7 +761,7 @@ const Render = (() => {
   function kget(key) { const e = _kc.get(key); if (e) e.used = _frame; return e; }
   function kmake(key, ex, ey, ew, eh, k, draw) {
     const old = _kc.get(key); if (old) _kcPx -= old.px;
-    const cn = mk(ew * k, eh * k), g = cn.getContext('2d');
+    const cn = mk(ew * k, eh * k), g = cn.getContext('2d') || Gfx.noCtx();
     g.setTransform(k, 0, 0, k, -ex * k, -ey * k);
     g.lineJoin = 'round'; g.lineCap = 'round';
     draw(g);
@@ -795,7 +771,7 @@ const Render = (() => {
   }
   function sweepK() {
     if (_frame % 30) return;
-    const old = _kcPx > 40e6 ? 12 : _kcPx > 16e6 ? 240 : 1500;
+    const old = _kcPx > 20e6 ? 12 : _kcPx > 9e6 ? 180 : 900;
     for (const [k, e] of _kc) if (_frame - e.used > old) { _kc.delete(k); _kcPx -= e.px; }
   }
   // shrink an entry's canvas to its visible pixels (fewer pixels to blend on every blit)
@@ -1015,7 +991,7 @@ const Render = (() => {
     g.restore();
   }
   function propEntry(kind, theme) {
-    const k = capK(4), key = 'prop|' + kind + '|' + theme + '|' + L.key + '|' + k;
+    const k = capK(3), key = 'prop|' + kind + '|' + theme + '|' + L.key + '|' + k;
     return kget(key) || kmake(key, -56, -128, 112, 134, k, g => { drawProp(g, kind, theme); tintCtx(g); });
   }
   function drawProp(g, kind, theme) {
@@ -1155,7 +1131,7 @@ const Render = (() => {
   }
   let _busDoor = 0;
   function drawVehicles(dir) {
-    const yL = dir > 0 ? LANE_NEAR : LANE_FAR, k = capK(4);
+    const yL = dir > 0 ? LANE_NEAR : LANE_FAR, k = capK(3);
     for (const o of cars) {
       if (o.dir !== dir || o.x < view.l - 60 || o.x > view.r + 60) continue;
       const fr = Math.floor((((o.t * 9) % (Math.PI / 2)) / (Math.PI / 2)) * 4) & 3;
@@ -1207,7 +1183,7 @@ const Render = (() => {
     }
   }
   function floorComposite(s, f, budget) {
-    const k = capK(5), sig = _sig[f] + '|' + k;
+    const k = capK(3), sig = _sig[f] + '|' + k;
     const fc = _floorC[f];
     if (fc && _kc.get('floor|' + f) !== fc.e) _floorC[f] = null;
     else if (fc && fc.sig === sig) { fc.e.used = _frame; return fc.e; }
@@ -1229,7 +1205,7 @@ const Render = (() => {
   }
   const _noFront = new Set();
   function frontEntry(it) {
-    const k = capK(5), key = 'front|' + it.type + '|' + it.level + '|' + (it.flip ? 1 : 0) + '|' + (it.broken ? 1 : 0) + '|' + k;
+    const k = capK(3), key = 'front|' + it.type + '|' + it.level + '|' + (it.flip ? 1 : 0) + '|' + (it.broken ? 1 : 0) + '|' + k;
     if (_noFront.has(key)) return null;
     let e = kget(key);
     if (!e) {
@@ -1253,6 +1229,11 @@ const Render = (() => {
     c.fillStyle = O('#a79cb0'); c.fillRect(-WALL, 0, s.cols * CELL + 2 * WALL, 2);
     floorSigs(s);
     const budget = { n: 2 };
+    // plain wall under the floor images, so a missing image never leaves old frames smeared on screen
+    {
+      const fy0 = Math.max(view.t, -s.floors * FLOOR_H), fy1 = Math.min(view.b, 0);
+      if (fy1 > fy0) { c.fillStyle = '#f3e9dc'; c.fillRect(0, fy0, s.cols * CELL, fy1 - fy0); }
+    }
     setDev();
     for (let f = 0; f < s.floors; f++) {
       const y = -f * FLOOR_H;
@@ -1314,7 +1295,7 @@ const Render = (() => {
     }
   }
   function drawRoof(s) {
-    const rc = roofCache(s, capK(5)), top = roofY(), BW = s.cols * CELL;
+    const rc = roofCache(s, capK(3)), top = roofY(), BW = s.cols * CELL;
     setWorld();
     // next floor hint
     if (s.floors < s.maxFloors && !R.cinematic) {
@@ -1460,7 +1441,7 @@ const Render = (() => {
     }
     for (const a of _inside) drawPerson(a, a.x, a.y - 3, (a.scale || 1) * 0.94);
     // litter
-    const lk = capK(4);
+    const lk = capK(3);
     setDev();
     for (const l of Game.litter) {
       const y = -l.floor * FLOOR_H;
@@ -1478,7 +1459,7 @@ const Render = (() => {
   }
   function drawBubbles() {
     if (R.cam.zoom < 0.5) return;
-    const k = capK(4);
+    const k = capK(3);
     setDev();
     const lists = [Game.visitors, Game.staff];
     for (const arr of lists) for (const a of arr) {
@@ -1744,6 +1725,11 @@ const Render = (() => {
   // ============================================================
   R.draw = function (dt) {
     if (!c) return;
+    if (Gfx.lost) {   // the browser wiped or refused a cached canvas: rebuild everything
+      Gfx.lost = false;
+      R.clearCache();
+      try { ShopArt.clearCache(); } catch (e) { /* ignore */ }
+    }
     const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     dt = clamp(+dt || 0, 0, 0.25);
     T += dt;

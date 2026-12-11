@@ -49,7 +49,7 @@
     if (!(dt > 0)) dt = 1 / 60;
     dt = Math.min(dt, 0.1);
     try { Game.tick(dt); } catch (e) { report('Game.tick', e); }
-    try { Render.draw(dt); } catch (e) { report('Render.draw', e); }
+    try { Render.draw(dt); } catch (e) { report('Render.draw', e); Gfx.lost = true; }
     try { UI.update(dt); } catch (e) { report('UI.update', e); }
   }
 

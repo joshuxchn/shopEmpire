@@ -115,14 +115,29 @@ const Gfx = {
     for (const s of stops) g.addColorStop(s[0], s[1]);
     return g;
   },
+  // The browser can wipe offscreen canvases (GPU memory pressure) or refuse new ones (canvas memory cap).
+  // Either sets Gfx.lost; the renderer then drops every cache and redraws from scratch.
+  lost: false,
+  watch(cn) {
+    if (cn && cn.addEventListener) {
+      cn.addEventListener('contextlost', () => { Gfx.lost = true; });
+      cn.addEventListener('contextrestored', () => { Gfx.lost = true; });
+    }
+    return cn;
+  },
+  noCtx() {
+    Gfx.lost = true;
+    const cn = document.createElement('canvas'); cn.width = cn.height = 1;
+    return cn.getContext('2d');
+  },
   // Offscreen canvas of logical size w x h rendered at `scale` device pixels per unit.
   // Returns { canvas, c } with c already scaled.
   canvas(w, h, scale) {
     scale = scale || 1;
-    const canvas = document.createElement('canvas');
+    const canvas = Gfx.watch(document.createElement('canvas'));
     canvas.width = Math.ceil(w * scale);
     canvas.height = Math.ceil(h * scale);
-    const c = canvas.getContext('2d');
+    const c = canvas.getContext('2d') || Gfx.noCtx();
     c.scale(scale, scale);
     return { canvas, c };
   },
