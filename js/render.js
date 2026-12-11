@@ -48,6 +48,8 @@ const Render = (() => {
   let view = { l: 0, r: 0, t: 0, b: 0 };   // visible world rect (with a margin)
   let camTarget = null;
   let lastFit = 1;
+  let Wd = 960, Hd = 600, OX = 0, OY = 0;   // device size, device position of world (0,0)
+  let KC = 1, _kcT = 0, _frame = 0;          // the scale caches are built at (follows K once zooming stops)
 
   const sd = (h, a) => Gfx.shade(h, a), mix = (a, b, t) => Gfx.mix(a, b, t), al = (h, a) => Gfx.alpha(h, a);
   function ss(a, b, x) { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
@@ -432,6 +434,10 @@ const Render = (() => {
     g.closePath();
   }
 
+  const GROUND_COL = {
+    meadow: ['#9fcaa8', '#8ccc6e', '#74c05e'], harbor: ['#5aa2cf', '#4f98c6', '#b7a994'], desert: ['#eec7a4', '#e9b479', '#f0c98c'],
+    snow: ['#cfdceb', '#eef4fa', '#ffffff'], city: ['#aebfd3', '#7287a8', '#6b6f80'],
+  };
   function buildBackdrop(theme) {
     const cfgs = LAYERS[theme] || LAYERS.meadow, gen = GEN[theme] || GEN.meadow;
     const layers = [];
@@ -444,7 +450,8 @@ const Render = (() => {
       lg.setTransform(BG_SCALE, 0, 0, BG_SCALE, 0, cfg.hh * BG_SCALE);
       const rnd = mulberry32(hashStr(theme) + i * 977);
       gen(i, g, lg, rnd, cfg.hh);
-      layers.push({ cfg, base, lights, tint: mk(w, h), tintKey: '', lighthouse: i === 1 ? _lighthouse : null });
+      cfg.ground = (GROUND_COL[theme] || GROUND_COL.meadow)[i];
+      layers.push({ cfg, base, lights, disp: null, dkey: '', lighthouse: i === 1 ? _lighthouse : null });
     });
     return { theme, layers };
   }
@@ -488,11 +495,12 @@ const Render = (() => {
     { wall: '#e8e6f6', stripe: '#dcd9f0', wain: '#a9a3d6', floor: ['#f0eff6', '#dcdae8'] },
   ];
   const _floorBg = new Map();
-  function floorBg(cols, v) {
-    const key = cols + '|' + v;
+  function floorBg(cols, v, S) {
+    S = S || 2;
+    const key = cols + '|' + v + '|' + S;
     let fb = _floorBg.get(key);
     if (fb) return fb;
-    const P = WALLS[v % WALLS.length], BW = cols * CELL, S = 2;
+    const P = WALLS[v % WALLS.length], BW = cols * CELL;
     const cn = mk(BW * S, FLOOR_H * S), g = cn.getContext('2d');
     g.setTransform(S, 0, 0, S, 0, FLOOR_H * S);   // y 0 = walking line, -120 = top of the slab above
     // wall
@@ -554,11 +562,11 @@ const Render = (() => {
     try { return !document.fonts || document.fonts.check('700 20px Fredoka'); } catch (e) { return true; }
   }
   let _fontOk = false, _fontT = -1;
-  function roofCache(s) {
+  function roofCache(s, S) {
     if (T - _fontT > 1) { _fontT = T; _fontOk = fontsReady(); }
-    const key = s.cols + '|' + s.theme + '|' + s.mallName + '|' + (_fontOk ? 1 : 0);
+    const key = s.cols + '|' + s.theme + '|' + s.mallName + '|' + (_fontOk ? 1 : 0) + '|' + S;
     if (_roof && _roof.key === key) return _roof;
-    const BW = s.cols * CELL, F = FACADE[s.theme] || FACADE.meadow, S = 2;
+    const BW = s.cols * CELL, F = FACADE[s.theme] || FACADE.meadow;
     const x0 = -WALL - 20, w = BW + 2 * WALL + 40, top = 150;
     const cn = mk(w * S, (top + 4) * S), g = cn.getContext('2d');
     g.setTransform(S, 0, 0, S, -x0 * S, top * S);   // y 0 = roof deck surface
@@ -622,7 +630,7 @@ const Render = (() => {
     const tw = g.measureText(s.mallName).width;
     if (tw > sw - 26) fs = Math.max(10, fs * (sw - 26) / tw);
     Gfx.text(g, s.mallName, cxs, sy + sh / 2 + 1, { size: fs, weight: 700, fill: '#fff7e6', stroke: INK, lw: 3.4, maxW: sw - 20 });
-    _roof = { key, canvas: cn, x0, w, top, sign: { x: sx, y: sy, w: sw, h: sh }, ax };
+    _roof = { key, canvas: cn, x0, w, top, k: S, sign: { x: sx, y: sy, w: sw, h: sh }, ax };
     return _roof;
   }
 
@@ -631,7 +639,6 @@ const Render = (() => {
   // ============================================================
   const cars = [];
   let _carT = 0;
-  const _carCv = { cn: null, k: 0 };
   function tickCars(dt) {
     if (!Game.s) return;
     const BW = World.BW(), lo = Math.min(view.l, -OUTSIDE) - 260, hi = Math.max(view.r, BW + OUTSIDE) + 260;
@@ -756,53 +763,99 @@ const Render = (() => {
     const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
     if (cv.width !== bw) cv.width = bw;
     if (cv.height !== bh) cv.height = bh;
+    Wd = bw; Hd = bh;
     clampCam();
   };
-  R.clearCache = function () { _bd = null; _floorBg.clear(); _roof = null; _ghostTint.clear(); _clouds = null; };
+  R.clearCache = function () {
+    _bd = null; _floorBg.clear(); _roof = null; _ghostTint.clear(); _clouds = null;
+    _kc.clear(); _kcPx = 0; _pbase.clear(); _floorC.length = 0;
+  };
 
-  // world transform helpers
-  function setWorld() { const cam = R.cam; c.setTransform(K, 0, 0, K, W * dpr / 2 - cam.x * K, H * dpr / 2 - cam.y * K); }
-  function setAt(x, y, sx, sy) { const cam = R.cam; c.setTransform(K * sx, 0, 0, K * sy, (x - cam.x) * K + W * dpr / 2, (y - cam.y) * K + H * dpr / 2); }
+  // ---------- transforms (the world maps to whole device pixels) ----------
+  function setWorld() { c.setTransform(K, 0, 0, K, OX, OY); }
+  function setAt(x, y, sx, sy) { c.setTransform(K * sx, 0, 0, K * sy, Math.round(x * K) + OX, Math.round(y * K) + OY); }
   function setScreen() { c.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  function setDev() { c.setTransform(1, 0, 0, 1, 0, 0); }
+
+  // ---------- caches built at the device scale, blitted 1:1 ----------
+  // entry: { cn, ex, ey, ew, eh, k }: a box in world units (relative to the anchor) rendered at k device px per unit
+  const _kc = new Map();
+  let _kcPx = 0, _miss = 0;
+  function kget(key) { const e = _kc.get(key); if (e) e.used = _frame; return e; }
+  function kmake(key, ex, ey, ew, eh, k, draw) {
+    const old = _kc.get(key); if (old) _kcPx -= old.px;
+    const cn = mk(ew * k, eh * k), g = cn.getContext('2d');
+    g.setTransform(k, 0, 0, k, -ex * k, -ey * k);
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    draw(g);
+    const e = { cn, ex, ey, ew, eh, k, used: _frame, px: cn.width * cn.height };
+    _kc.set(key, e); _kcPx += e.px; _miss++;
+    return e;
+  }
+  function sweepK() {
+    if (_frame % 30) return;
+    const old = _kcPx > 30e6 ? 15 : 240;
+    for (const [k, e] of _kc) if (_frame - e.used > old) { _kc.delete(k); _kcPx -= e.px; }
+  }
+  // draw an entry with its anchor at world (wx, wy); identity transform must be set
+  function blit(e, wx, wy) {
+    const X = Math.round((wx + e.ex) * K) + OX, Y = Math.round((wy + e.ey) * K) + OY;
+    if (e.k === K) c.drawImage(e.cn, X, Y);
+    else c.drawImage(e.cn, X, Y, e.ew * K, e.eh * K);
+  }
+  // the scale caches are built at: follows K once the zoom has settled
+  function capK(max) { return Math.min(KC, max); }
 
   // ============================================================
   // SKY
   // ============================================================
+  const _bandCols = []; let _bandKey = '';
   function drawSky() {
+    setDev();
+    const groundY = Math.round(OY + 0 * K);
+    const hz = clamp(groundY, Hd * 0.35, Hd * 1.6);
+    // gradient as solid bands (much cheaper than a full-screen gradient fill)
+    const NB = 72;
+    if (_bandKey !== L.key) {
+      _bandKey = L.key; _bandCols.length = 0;
+      for (let i = 0; i < NB; i++) _bandCols.push(mix(L.top, L.bot, Math.pow(i / (NB - 1), 1.15)));
+    }
+    const bh = hz / NB;
+    const bottom = Math.min(Hd, groundY + 4 * K);
+    for (let i = 0; i < NB; i++) {
+      const y0 = Math.floor(i * bh); if (y0 > bottom) break;
+      c.fillStyle = _bandCols[i]; c.fillRect(0, y0, Wd, Math.floor((i + 1) * bh) - y0 + 1);
+    }
+    if (hz < bottom) { c.fillStyle = L.bot; c.fillRect(0, Math.floor(hz), Wd, bottom - Math.floor(hz)); }
+    const hzc = hz / dpr;
     setScreen();
-    const groundY = (0 - R.cam.y) * R.cam.zoom + H / 2;
-    const hz = clamp(groundY, H * 0.35, H * 1.6);
-    c.fillStyle = Gfx.lin(c, 0, 0, 0, hz, [[0, L.top], [1, L.bot]]);
-    c.fillRect(0, 0, W, H);
     // stars
     const sa = clamp((L.night - 0.35) / 0.5, 0, 1) * (1 - L.over * 0.85);
     if (sa > 0.01) {
       if (!_stars) buildStars();
       c.fillStyle = '#ffffff';
       for (const st of _stars) {
-        const a = sa * (0.55 + 0.45 * Math.sin(T * st[2] * 1.7 + st[3]));
-        c.globalAlpha = a;
-        const x = (st[0] * W * 1.3 - R.cam.x * 0.02 * R.cam.zoom) % W, y = st[1] * hz * 0.9;
-        const xx = x < 0 ? x + W : x;
-        c.fillRect(xx, y, st[2], st[2]);
+        c.globalAlpha = sa * (0.55 + 0.45 * Math.sin(T * st[2] * 1.7 + st[3]));
+        const x = (st[0] * W * 1.3 - R.cam.x * 0.02 * R.cam.zoom) % W;
+        c.fillRect(x < 0 ? x + W : x, st[1] * hzc * 0.9, st[2], st[2]);
       }
       c.globalAlpha = 1;
     }
     // sun and moon on arcs (screen space, tied loosely to the horizon)
-    const arcH = Math.min(hz * 0.78, H * 0.8);
+    const arcH = Math.min(hzc * 0.78, H * 0.8);
     const sunT = (L.h - 5.6) / (20.4 - 5.6);
     if (sunT > -0.05 && sunT < 1.05 && L.over < 1) {
-      const x = W * (0.08 + 0.84 * sunT), y = hz - Math.sin(clamp(sunT, 0, 1) * Math.PI) * arcH + 18;
+      const x = W * (0.08 + 0.84 * sunT), y = hzc - Math.sin(clamp(sunT, 0, 1) * Math.PI) * arcH + 18;
       const low = 1 - Math.sin(clamp(sunT, 0, 1) * Math.PI);
       const col = mix('#fff4c2', '#ffb070', low), r = 22 + low * 6;
-      c.fillStyle = Gfx.rad(c, x, y, r * 0.6, r * 4, [[0, al(col, 0.55)], [1, al(col, 0)]]);
-      c.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
+      c.fillStyle = Gfx.rad(c, x, y, r * 0.6, r * 3.2, [[0, al(col, 0.5)], [1, al(col, 0)]]);
+      c.fillRect(x - r * 3.2, y - r * 3.2, r * 6.4, r * 6.4);
       c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = col; c.fill();
       c.beginPath(); c.arc(x - r * 0.25, y - r * 0.25, r * 0.55, 0, TAU); c.fillStyle = al('#ffffff', 0.45); c.fill();
     }
-    let mt = (L.h >= 12 ? L.h - 19.2 : L.h + 4.8) / 11;
+    const mt = (L.h >= 12 ? L.h - 19.2 : L.h + 4.8) / 11;
     if (mt > -0.05 && mt < 1.05) {
-      const x = W * (0.1 + 0.8 * mt), y = hz - Math.sin(clamp(mt, 0, 1) * Math.PI) * arcH * 0.92 + 16, r = 17;
+      const x = W * (0.1 + 0.8 * mt), y = hzc - Math.sin(clamp(mt, 0, 1) * Math.PI) * arcH * 0.92 + 16, r = 17;
       const a = clamp(L.night * 1.4, 0, 1) * (1 - L.over * 0.6);
       if (a > 0.02) {
         c.globalAlpha = a;
@@ -814,25 +867,34 @@ const Render = (() => {
         c.globalAlpha = 1;
       }
     }
-    // clouds
+    // clouds (each one cached at its on-screen size)
     if (!_clouds) buildClouds();
     const cl = _clouds, period = 3000, zz = Math.pow(R.cam.zoom, 0.25);
-    const ckey = L.key;
-    for (const sp of cl.sprites) if (sp.key !== ckey) { tintCopy(sp.tint, sp.base, L.bot, 0.15); sp.key = ckey; }
-    for (const o of cl.list) {
+    setDev();
+    for (let i = 0; i < cl.list.length; i++) {
+      const o = cl.list[i];
       if (o.rain && L.over < 0.5) continue;
-      const span = W + 400;
       let x = (o.x + T * o.sp - R.cam.x * 0.08 * R.cam.zoom) % period;
       if (x < 0) x += period;
-      x = x / period * (span + 600) - 300;
+      x = x / period * (W + 900) - 300;
       if (x > W + 260) continue;
-      const sp = cl.sprites[o.v], s = o.s * zz * (L.over ? 1.25 : 1);
-      const y = o.y * hz * 0.9;
-      c.globalAlpha = L.over ? 0.95 : 0.9;
-      c.drawImage(sp.tint, x, y, sp.w * s, sp.h * s);
+      const sp = cl.sprites[o.v], sc = o.s * zz * (L.over ? 1.25 : 1) * dpr;
+      const key = 'cl|' + i + '|' + Math.round(sc * 50) + '|' + L.key;
+      let e = kget(key);
+      if (!e) {
+        const cw = Math.ceil(sp.w * sc), ch = Math.ceil(sp.h * sc);
+        e = kmake(key, 0, 0, cw, ch, 1, g => {
+          g.drawImage(sp.base, 0, 0, cw, ch);
+          g.globalCompositeOperation = 'source-atop';
+          g.fillStyle = al(L.bot, 0.15 + L.over * 0.25); g.fillRect(0, 0, cw, ch);
+          if (L.warmA > 0.005) { g.fillStyle = al(WARM, L.warmA * 1.5); g.fillRect(0, 0, cw, ch); }
+          if (L.darkA > 0.005) { g.fillStyle = al(DARK, L.darkA * 0.9); g.fillRect(0, 0, cw, ch); }
+        });
+      }
+      c.globalAlpha = L.over ? 0.96 : 0.92;
+      c.drawImage(e.cn, Math.round(x * dpr), Math.round(o.y * hz * 0.9));
     }
     c.globalAlpha = 1;
-    return hz;
   }
 
   // ============================================================
@@ -841,60 +903,79 @@ const Render = (() => {
   function drawBackdrop() {
     const s = Game.s, theme = (s && s.theme) || 'meadow';
     if (!_bd || _bd.theme !== theme) _bd = buildBackdrop(theme);
-    let retinted = 0;
-    const cam = R.cam, z = cam.zoom;
+    const cam = R.cam, z = cam.zoom, zc = KC / dpr;
+    const streetTop = Math.round(SW_TOP * K) + OY;
+    let rebuilt = 0;
+    setDev();
+    const la = L.night > 0.05 ? clamp(L.night * 1.3, 0, 1) : 0;
     for (let i = 0; i < _bd.layers.length; i++) {
-      const ly = _bd.layers[i], cfg = ly.cfg;
-      if (ly.tintKey !== L.key && (retinted === 0 || !ly.tintKey)) {
-        tintCopy(ly.tint, ly.base, L.bot, cfg.haze * (1 + L.over * 0.8)); ly.tintKey = L.key; retinted++;
+      const ly = _bd.layers[i], cfg = ly.cfg, p = cfg.p;
+      const ls = Math.pow(z, 0.35 + 0.65 * p) * dpr;              // device px per strip unit now
+      const lsc = Math.min(2.4, Math.pow(zc, 0.35 + 0.65 * p) * dpr);   // ... the cache is built at
+      const twc = Math.round(PW * lsc), thc = Math.ceil((cfg.hh + BELOW) * lsc);
+      const dkey = L.key + '|' + twc;
+      if (ly.dkey !== dkey && (rebuilt === 0 || !ly.disp)) {
+        // rescale + tint (+ lit windows at night) into a display canvas, at most one layer per frame
+        if (!ly.disp || ly.disp.width !== twc || ly.disp.height !== thc) ly.disp = mk(twc, thc);
+        const g = ly.disp.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, twc, thc);
+        g.drawImage(ly.base, 0, 0, twc, thc);
+        g.globalCompositeOperation = 'source-atop';
+        const hz = cfg.haze * (1 + L.over * 0.8);
+        g.fillStyle = al(L.bot, hz); g.fillRect(0, 0, twc, thc);
+        if (L.warmA > 0.005) { g.fillStyle = al(WARM, L.warmA); g.fillRect(0, 0, twc, thc); }
+        if (L.darkA > 0.005) { g.fillStyle = al(DARK, L.darkA); g.fillRect(0, 0, twc, thc); }
+        g.globalCompositeOperation = 'source-over';
+        if (la > 0.02) { g.globalAlpha = la; g.drawImage(ly.lights, 0, 0, twc, thc); g.globalAlpha = 1; }
+        ly.dkey = dkey; ly.gcol = O(mix(cfg.ground, L.bot, hz));
+        rebuilt++;
       }
-      const p = cfg.p, ls = Math.pow(z, 0.35 + 0.65 * p);
       const refY = -150, pv = 0.25 + 0.6 * p;
-      const baseY = H / 2 + (0 - (cam.y * pv + refY * (1 - pv))) * z;   // screen y of the strip base
-      const camX = cam.x * p;
-      const tw = PW * ls, th = (cfg.hh + BELOW) * ls;
-      let x0 = W / 2 + (0 - camX) * ls;           // screen x of strip origin 0
-      x0 = ((x0 % tw) + tw) % tw - tw;
-      setScreen();
-      const top = baseY - cfg.hh * ls;
-      const la = L.night > 0.05 ? clamp(L.night * 1.3, 0, 1) : 0;
-      for (let x = x0; x < W; x += tw) {
-        c.drawImage(ly.tint, x, top, tw, th);
-        if (baseY + BELOW * ls < H) c.drawImage(ly.tint, 0, ly.tint.height - 2, ly.tint.width, 1, x, baseY + BELOW * ls - 1, tw, H - baseY);
-        if (la) { c.globalAlpha = la; c.drawImage(ly.lights, x, top, tw, th); c.globalAlpha = 1; }
+      const baseY = Math.round(Hd / 2 + (0 - (cam.y * pv + refY * (1 - pv))) * K);   // device y of the strip base
+      const exact = Math.abs(ls - lsc) < 1e-6;
+      const tw = exact ? twc : PW * ls, th = (cfg.hh + BELOW) * ls;
+      let x0 = Wd / 2 - cam.x * p * ls;
+      x0 = Math.round(((x0 % tw) + tw) % tw - tw);
+      const top = Math.round(baseY - cfg.hh * ls);
+      if (top > streetTop) continue;
+      for (let x = x0; x < Wd; x += tw) {
+        if (exact) c.drawImage(ly.disp, Math.round(x), top);
+        else c.drawImage(ly.disp, x, top, tw, th);
       }
+      const fy = Math.round(baseY + BELOW * ls) - 1;
+      if (fy < streetTop) { c.fillStyle = ly.gcol || O(cfg.ground); c.fillRect(0, fy, Wd, streetTop - fy + 1); }
       if (theme === 'harbor' && i === 1) harborLive(ly, x0, top, ls, tw, la);
     }
   }
   function harborLive(ly, x0, top, ls, tw, la) {
-    // sailboats gliding on the sea of the middle layer
+    // sailboats gliding on the sea of the middle layer (device px)
     const lh = ly.lighthouse;
     for (let k = 0; k < 3; k++) {
       const bx = ((k * 610 + T * (6 + k * 2)) % PW), by = -6 - k * 3;
-      for (let x = x0; x < W; x += tw) {
+      for (let x = x0; x < Wd; x += tw) {
         const sx = x + bx * ls, sy = top + (ly.cfg.hh + by + Math.sin(T * 1.3 + k) * 0.8) * ls;
-        if (sx < -60 || sx > W + 60) continue;
-        c.save(); c.translate(sx, sy); c.scale(ls, ls); c.rotate(Math.sin(T * 1.1 + k * 2) * 0.04);
+        if (sx < -60 * ls || sx > Wd + 60 * ls) continue;
+        c.setTransform(ls, 0, 0, ls, sx, sy); c.rotate(Math.sin(T * 1.1 + k * 2) * 0.04);
         c.beginPath(); c.moveTo(-16, -6); c.lineTo(16, -6); c.lineTo(11, 0); c.lineTo(-11, 0); c.closePath(); c.fillStyle = O(k === 1 ? '#e84855' : '#3d5a80'); c.fill();
         c.fillStyle = O('#6b5b4b'); c.fillRect(-1, -36, 1.6, 30);
         c.beginPath(); c.moveTo(1, -35); c.lineTo(14, -9); c.lineTo(1, -9); c.closePath(); c.fillStyle = O('#fff7e6'); c.fill();
         c.beginPath(); c.moveTo(-1.5, -30); c.lineTo(-12, -9); c.lineTo(-1.5, -9); c.closePath(); c.fillStyle = O(k === 2 ? '#ffd23f' : '#f2ead8'); c.fill();
-        c.restore();
       }
     }
     // the lighthouse beam sweeps at night
     if (lh && la > 0.05) {
       const ang = Math.sin(T * 0.8) * 0.9;
-      for (let x = x0; x < W; x += tw) {
+      for (let x = x0; x < Wd; x += tw) {
         const sx = x + lh.x * ls, sy = top + (ly.cfg.hh + lh.y) * ls;
-        if (sx < -400 || sx > W + 400) continue;
-        c.save(); c.translate(sx, sy); c.rotate(ang); c.globalAlpha = la * 0.5;
-        c.fillStyle = Gfx.lin(c, 0, 0, 300 * ls, 0, [[0, al('#fff3b0', 0.55)], [1, al('#fff3b0', 0)]]);
-        c.beginPath(); c.moveTo(0, -3); c.lineTo(300 * ls, -30 * ls); c.lineTo(300 * ls, 30 * ls); c.lineTo(0, 3); c.fill();
-        c.rotate(Math.PI); c.beginPath(); c.moveTo(0, -3); c.lineTo(300 * ls, -30 * ls); c.lineTo(300 * ls, 30 * ls); c.lineTo(0, 3); c.fill();
-        c.restore();
+        if (sx < -400 * ls || sx > Wd + 400 * ls) continue;
+        c.setTransform(ls, 0, 0, ls, sx, sy); c.rotate(ang); c.globalAlpha = la * 0.5;
+        c.fillStyle = Gfx.lin(c, 0, 0, 300, 0, [[0, al('#fff3b0', 0.55)], [1, al('#fff3b0', 0)]]);
+        c.beginPath(); c.moveTo(0, -3); c.lineTo(300, -30); c.lineTo(300, 30); c.lineTo(0, 3); c.fill();
+        c.rotate(Math.PI); c.beginPath(); c.moveTo(0, -3); c.lineTo(300, -30); c.lineTo(300, 30); c.lineTo(0, 3); c.fill();
+        c.globalAlpha = 1;
       }
     }
+    setDev();
   }
 
   // ============================================================
@@ -907,27 +988,18 @@ const Render = (() => {
     snow:   { verge: '#ffffff', earth: '#e4edf6', side: '#eef3f8', seam: '#d4dee9' },
     city:   { verge: '#b9b4ab', earth: '#8f8a84', side: '#dcd8d2', seam: '#c3bdb5' },
   };
-  const _streetProps = new Map();
-  function propSprite(kind, theme) {
-    const key = kind + '|' + theme + '|' + L.key;
-    let p = _streetProps.get(key);
-    if (p) return p;
-    let base = _streetProps.get(kind + '|' + theme);
-    if (!base) {
-      const S = 2, w = 110, h = 130, cn = mk(w * S, h * S), g = cn.getContext('2d');
-      g.setTransform(S, 0, 0, S, (w / 2) * S, (h - 4) * S);
-      g.lineJoin = 'round'; g.lineCap = 'round';
-      drawProp(g, kind, theme);
-      base = { canvas: cn, w, h, ox: w / 2, oy: h - 4 };
-      _streetProps.set(kind + '|' + theme, base);
-    }
-    const tc = mk(base.canvas.width, base.canvas.height);
-    tintCopy(tc, base.canvas, null, 0);
-    p = { canvas: tc, w: base.w, h: base.h, ox: base.ox, oy: base.oy };
-    // drop stale tinted copies of this prop
-    for (const k of _streetProps.keys()) if (k.startsWith(kind + '|' + theme + '|') && k !== key) _streetProps.delete(k);
-    _streetProps.set(key, p);
-    return p;
+  // apply the outdoor light to everything drawn so far in g (keeps transparency)
+  function tintCtx(g) {
+    if (L.warmA < 0.005 && L.darkA < 0.005) return;
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-atop';
+    if (L.warmA > 0.005) { g.fillStyle = al(WARM, L.warmA); g.fillRect(0, 0, g.canvas.width, g.canvas.height); }
+    if (L.darkA > 0.005) { g.fillStyle = al(DARK, L.darkA); g.fillRect(0, 0, g.canvas.width, g.canvas.height); }
+    g.restore();
+  }
+  function propEntry(kind, theme) {
+    const k = capK(4), key = 'prop|' + kind + '|' + theme + '|' + L.key + '|' + k;
+    return kget(key) || kmake(key, -56, -128, 112, 134, k, g => { drawProp(g, kind, theme); tintCtx(g); });
   }
   function drawProp(g, kind, theme) {
     if (kind === 'lamp') {
@@ -987,12 +1059,6 @@ const Render = (() => {
       g.fillStyle = INK; g.fillRect(47, -86, 2, 1.6); g.fillRect(52, -86, 2, 1.6);
     }
   }
-  function blitProp(kind, theme, x, y, sc) {
-    const p = propSprite(kind, theme);
-    sc = sc || 1;
-    c.drawImage(p.canvas, x - p.ox * sc, y - p.oy * sc, p.w * sc, p.h * sc);
-  }
-
   let _lamps = [];   // world x of lamp posts in view (for the night glow)
   function drawStreet() {
     const s = Game.s, theme = s.theme || 'meadow', G = GROUND[theme] || GROUND.meadow, BW = World.BW();
@@ -1032,8 +1098,11 @@ const Render = (() => {
     c.fillStyle = O(G.seam); for (let x = Math.floor(l / 26) * 26; x < r; x += 26) c.fillRect(x, SW_TOP + 2, 1.4, CURB - SW_TOP - 2);
     c.fillStyle = O('#ffffff'); c.globalAlpha = 0.35; c.fillRect(l, SW_TOP, r - l, 1.5); c.globalAlpha = 1;
     if (L.weather === 'snow' || theme === 'snow') { c.fillStyle = O('#ffffff'); c.fillRect(l, CURB - 3, r - l, 3); }
+    // entrance mats
+    c.fillStyle = O('#c84b4b'); c.fillRect(-WALL - 34, -1, 30, 3); c.fillRect(BW + WALL + 4, -1, 30, 3);
 
     // back row of street props: trees / bushes, lamps, bus stop (skip the building span)
+    setDev();
     const step = 150;
     _lamps.length = 0;
     for (let i = Math.floor((l - 60) / step); i * step < r + 60; i++) {
@@ -1041,49 +1110,38 @@ const Render = (() => {
       if (x > -WALL - 50 && x < BW + WALL + 50) continue;
       if (Math.abs(x - BUS_STOP_X) < 90) continue;
       const hsh = mulberry32(i * 7919 + 17)();
-      if (i % 2 === 0) { blitProp('lamp', theme, x, 2); _lamps.push(x); }
-      else blitProp(hsh < 0.6 ? 'tree' : 'bush', theme, x, 1);
+      if (i % 2 === 0) { blit(propEntry('lamp', theme), x, 2); _lamps.push(x); }
+      else blit(propEntry(hsh < 0.6 ? 'tree' : 'bush', theme), x, 1);
     }
-    blitProp('stop', theme, BUS_STOP_X + 12, 1);
-    // entrance mats
-    c.fillStyle = O('#c84b4b'); c.fillRect(-WALL - 34, -1, 30, 3); c.fillRect(BW + WALL + 4, -1, 30, 3);
+    blit(propEntry('stop', theme), BUS_STOP_X + 12, 1);
 
     // vehicles: far lane (driving left), then near lane (driving right) incl. the bus
     drawVehicles(-1);
     drawVehicles(1);
   }
-  function vehicleTinted(drawFn, w, h, ox, oy, x, y, flip) {
-    // draw into a scratch canvas so the outdoor light can be applied, then blit
-    const k = K, cw = Math.ceil(w * k) + 4, ch = Math.ceil(h * k) + 4;
-    if (!_carCv.cn || _carCv.cn.width < cw || _carCv.cn.height < ch) _carCv.cn = mk(Math.max(cw, _carCv.cn ? _carCv.cn.width : 0), Math.max(ch, _carCv.cn ? _carCv.cn.height : 0));
-    const g = _carCv.cn.getContext('2d');
-    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
-    g.setTransform(k * (flip ? -1 : 1), 0, 0, k, flip ? (w - ox) * k + 2 : ox * k + 2, oy * k + 2);
-    drawFn(g);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    if (L.darkA > 0.01 || L.warmA > 0.01) {
-      g.globalCompositeOperation = 'source-atop';
-      if (L.warmA > 0.01) { g.fillStyle = al(WARM, L.warmA); g.fillRect(0, 0, cw, ch); }
-      if (L.darkA > 0.01) { g.fillStyle = al(DARK, L.darkA); g.fillRect(0, 0, cw, ch); }
-      g.globalCompositeOperation = 'source-over';
-    }
-    setScreen();
-    const sp = R.worldToScreen(x - (flip ? w - ox : ox), y - oy);
-    c.drawImage(_carCv.cn, 0, 0, cw, ch, sp.x - 2 / dpr, sp.y - 2 / dpr, cw / dpr, ch / dpr);
-  }
   let _busDoor = 0;
   function drawVehicles(dir) {
-    const yL = dir > 0 ? LANE_NEAR : LANE_FAR;
+    const yL = dir > 0 ? LANE_NEAR : LANE_FAR, k = capK(4);
     for (const o of cars) {
       if (o.dir !== dir || o.x < view.l - 60 || o.x > view.r + 60) continue;
-      vehicleTinted(g => Art.car(g, o.look, o.t), 96, 48, 48, 44, o.x, yL, dir < 0);
+      const fr = Math.floor((((o.t * 9) % (Math.PI / 2)) / (Math.PI / 2)) * 4) & 3;
+      const key = 'car|' + lookId(o.look) + '|' + fr + '|' + dir + '|' + L.key + '|' + k;
+      const e = kget(key) || kmake(key, -50, -46, 100, 50, k, g => {
+        if (dir < 0) g.scale(-1, 1);
+        Art.car(g, o.look, fr * (Math.PI / 8) / 9 - (o.look.seed || 0) / 9);
+        tintCtx(g);
+      });
+      setDev(); blit(e, o.x, yL);
       if (L.night > 0.3) headlights(o.x, yL, dir, 42);
     }
     const b = Game.bus;
     if (dir > 0 && b) {
       _busDoor = approach(_busDoor, b.state === 'stopped' ? 1 : 0, 0.05);
       if (b.x > view.l - 120 && b.x < view.r + 120) {
-        vehicleTinted(g => Art.bus(g, T, _busDoor), 186, 80, 92, 74, b.x, LANE_NEAR + 4, false);
+        const dq = Math.round(_busDoor * 4), fr = Math.floor(((T * 7 % (Math.PI / 2)) / (Math.PI / 2)) * 4) & 3, moving = b.state !== 'stopped';
+        const key = 'bus|' + dq + '|' + (moving ? fr : 9) + '|' + L.key + '|' + k;
+        const e = kget(key) || kmake(key, -94, -78, 188, 84, k, g => { Art.bus(g, moving ? fr * (Math.PI / 8) / 7 : 0, dq / 4); tintCtx(g); });
+        setDev(); blit(e, b.x, LANE_NEAR + 4);
         if (L.night > 0.3) headlights(b.x, LANE_NEAR + 4, 1, 86);
       }
     }
@@ -1103,18 +1161,78 @@ const Render = (() => {
   // BUILDING
   // ============================================================
   let _doorL = 0, _doorR = 0;
-  function drawShell(s) {
-    const BW = s.cols * CELL, F = FACADE[s.theme] || FACADE.meadow, top = roofY();
+  const _floorC = [];            // per floor: { sig, e } composite of the corridor + every item's back layer
+  const TYPE_IX = {}; Object.keys(ITEMS).forEach((k, i) => { TYPE_IX[k] = i + 1; });
+  const _sig = [];
+  function floorSigs(s) {
+    _sig.length = s.floors;
+    for (let f = 0; f < s.floors; f++) _sig[f] = (s.cols * 7919 + f * 31 + hashStr(s.theme)) | 0;
+    for (const it of s.items) {
+      const f = it.floor; if (f < 0 || f >= s.floors) continue;
+      _sig[f] = (Math.imul(_sig[f], 31) + TYPE_IX[it.type] * 1009 + it.col * 37 + it.level * 7 + (it.flip ? 3 : 0) + (it.broken ? 5 : 0) + it.w * 101) | 0;
+    }
+  }
+  function floorComposite(s, f, budget) {
+    const k = capK(3), sig = _sig[f] + '|' + k;
+    const fc = _floorC[f];
+    if (fc && fc.sig === sig) { fc.e.used = _frame; return fc.e; }
+    if (fc && budget.n <= 0) return fc.e;   // rebuild later, show the old one meanwhile
+    budget.n--;
+    const BW = s.cols * CELL;
+    const e = kmake('floor|' + f, -4, -FLOOR_H - 6, BW + 8, FLOOR_H + 8, k, g => {
+      const fb = floorBg(s.cols, f === 0 ? 0 : f % 4, k);
+      g.drawImage(fb.canvas, 0, -FLOOR_H, fb.w, fb.h);
+      for (const it of s.items) {
+        if (it.floor !== f) continue;
+        const ox = it.col * CELL;
+        if (k > 2) { g.save(); g.translate(ox, 0); ShopArt.draw(g, it.type, { level: it.level, layer: 'back', flip: it.flip, broken: it.broken }); g.restore(); }
+        else { const sb = ShopArt.sprite(it.type, it.level, 'back', it.flip, it.broken); g.drawImage(sb.canvas, ox + sb.x, sb.y, sb.w, sb.h); }
+      }
+    });
+    _floorC[f] = { sig, e };
+    return e;
+  }
+  const _noFront = new Set();
+  function frontEntry(it) {
+    const k = capK(3), key = 'front|' + it.type + '|' + it.level + '|' + (it.flip ? 1 : 0) + '|' + (it.broken ? 1 : 0) + '|' + k;
+    if (_noFront.has(key)) return null;
+    let e = kget(key);
+    if (!e) {
+      const sf = ShopArt.sprite(it.type, it.level, 'front', it.flip, it.broken);
+      if (sf.empty) { _noFront.add(key); return null; }
+      e = kmake(key, sf.x, sf.y, sf.w, sf.h, k, g => {
+        if (k > 2) ShopArt.draw(g, it.type, { level: it.level, layer: 'front', flip: it.flip, broken: it.broken });
+        else g.drawImage(sf.canvas, sf.x, sf.y, sf.w, sf.h);
+      });
+    }
+    return e;
+  }
+  function itemVisible(it) {
+    const ox = it.col * CELL, oy = -it.floor * FLOOR_H;
+    return !(ox > view.r || ox + it.w * CELL < view.l || oy - FLOOR_H > view.b || oy < view.t);
+  }
+  function drawBuilding(s) {
     setWorld();
     // foundation under the building
-    c.fillStyle = O('#8d8296'); c.fillRect(-WALL, 0, BW + 2 * WALL, 7);
-    c.fillStyle = O('#a79cb0'); c.fillRect(-WALL, 0, BW + 2 * WALL, 2);
-    // floors (corridor wall, tiles, slab above)
+    c.fillStyle = O('#8d8296'); c.fillRect(-WALL, 0, s.cols * CELL + 2 * WALL, 7);
+    c.fillStyle = O('#a79cb0'); c.fillRect(-WALL, 0, s.cols * CELL + 2 * WALL, 2);
+    floorSigs(s);
+    const budget = { n: 2 };
+    setDev();
     for (let f = 0; f < s.floors; f++) {
       const y = -f * FLOOR_H;
       if (y < view.t - 10 || y - FLOOR_H > view.b + 10) continue;
-      const fb = floorBg(s.cols, f === 0 ? 0 : f % 4);
-      c.drawImage(fb.canvas, 0, y - FLOOR_H, fb.w, fb.h);
+      blit(floorComposite(s, f, budget), 0, y);
+    }
+    // per item: live overlay -> shopkeeper -> front layer
+    for (const it of s.items) {
+      if (!itemVisible(it)) continue;
+      const ox = it.col * CELL, oy = -it.floor * FLOOR_H;
+      setAt(ox, oy, 1, 1);
+      ShopArt.live(c, it, T);
+      const d = ITEMS[it.type];
+      if (typeof d.keeper === 'number' && it.keeperLook) figure(it.keeperLook, ox + d.keeper * it.w * CELL, oy, d.keeper <= 0.5 ? 1 : -1, 1, false, 0, false, 82, 0, null, null);
+      if (it.type !== 'elevator') { const e = frontEntry(it); if (e) { setDev(); blit(e, ox, oy); } }
     }
   }
   function drawWalls(s) {
@@ -1161,7 +1279,7 @@ const Render = (() => {
     }
   }
   function drawRoof(s) {
-    const rc = roofCache(s), top = roofY(), BW = s.cols * CELL;
+    const rc = roofCache(s, capK(3)), top = roofY(), BW = s.cols * CELL;
     setWorld();
     // next floor hint
     if (s.floors < s.maxFloors && !R.cinematic) {
@@ -1171,8 +1289,10 @@ const Render = (() => {
       c.strokeStyle = al('#ffffff', 0.7); c.lineWidth = 1.6; c.strokeRect(0, top - FLOOR_H, BW, FLOOR_H - 18);
       c.restore();
     }
-    // tint the roof only lightly (it is lit by its own lamps at night)
-    c.drawImage(rc.canvas, rc.x0, top - rc.top, rc.w, rc.top + 4);
+    setDev();
+    { const X = Math.round(rc.x0 * K) + OX, Y = Math.round((top - rc.top) * K) + OY;
+      if (rc.k === K) c.drawImage(rc.canvas, X, Y); else c.drawImage(rc.canvas, X, Y, rc.w * K, (rc.top + 4) * K); }
+    setWorld();
     if (L.darkA > 0.02) {
       c.globalAlpha = L.darkA * 0.4; c.fillStyle = DARK;
       c.fillRect(-WALL - 4, top - 18, BW + 2 * WALL + 8, 18);
@@ -1198,40 +1318,73 @@ const Render = (() => {
     if (L.weather === 'snow' && s.theme !== 'snow') { c.fillStyle = '#ffffff'; Gfx.rrPath(c, -WALL - 4, top - 21, BW + 2 * WALL + 8, 5, 2.5); c.fill(); }
   }
 
-  // ---------- people ----------
+  // ---------- people (sprite cache) ----------
+  // Art.person is rich but costly, so every figure is drawn once into a small canvas at the device
+  // scale per (look, direction, size, walk frame, idle/action time frame, sit, action, mood bucket,
+  // bags, carry) and blitted 1:1 afterwards. Unused sprites are dropped after a few seconds.
   const pose = { phase: 0, moving: false, sit: false, mood: 70, bags: 0, carry: null, action: null, t: 0 };
+  const PB = { x: -28, y: -68, w: 56, h: 76 };          // sprite box in nominal person units (symmetric in x)
+  const ACTS = { eat: 1, drink: 2, browse: 3, play: 4, sing: 5, style: 6, watch: 7, cheer: 8, work: 9 };
+  const CARRY = { swag: 1, broom: 2, wrench: 3 };
+  const MOOD_T = [16, 34, 40, 66, 80, 88], MOOD_V = [8, 25, 37, 53, 73, 84, 94];
+  const _lookIds = new WeakMap(), _pbase = new Map();
+  let _lookN = 1;
+  R.personCache = true;
+  function lookId(look) { let id = _lookIds.get(look); if (!id) { id = _lookN++; _lookIds.set(look, id); } return id; }
+  function walkPeriod(kind) { return TAU / (kind === 'mascot' ? 1.5 : 1.18 / Math.pow((VISITOR_TYPES[kind] && VISITOR_TYPES[kind].scale) || 1, 0.7)); }
+  function noBlink(t, seed) {
+    for (let i = 0; i < 4; i++) { const q = t + seed * 0.37; if ((q % 3.6) < 0.16 || (q % 3.4) < 0.17) t += 0.21; else break; }
+    return t;
+  }
+  function figure(look, x, y, dir, sc, moving, phase, sit, mood, bags, carry, action) {
+    if (mood === undefined || mood === null) mood = 70;
+    moving = !!moving && !sit;
+    const k = KC;
+    if (!look || !R.personCache || k > 4) {
+      pose.phase = phase || 0; pose.moving = moving; pose.sit = !!sit; pose.mood = mood;
+      pose.bags = bags || 0; pose.carry = carry || null; pose.action = action || null; pose.t = T;
+      setAt(x, y, sc * dir, sc);
+      Art.person(c, look, pose);
+      return;
+    }
+    const id = lookId(look);
+    let walkF = 8;
+    if (moving) { const P = walkPeriod(look.kind); walkF = Math.round((((phase % P) + P) % P) / P * 8) % 8; }
+    const act = action ? (ACTS[action] || 0) : 0;
+    let tF = 0;
+    if (act) tF = Math.floor(T * 6 + id * 0.7) % 12;
+    else if (!moving) tF = Math.floor(T * 1.4 + id * 0.37) % 4;
+    let mb = 0; while (mb < MOOD_T.length && mood >= MOOD_T[mb]) mb++;
+    const nb = clamp(bags | 0, 0, 3), ca = carry ? (CARRY[carry] || 0) : 0;
+    const base = ((((((((id * 2 + (dir < 0 ? 1 : 0)) * 9 + walkF) * 12 + tF) * 2 + (sit ? 1 : 0)) * 10 + act) * 7 + mb) * 4 + nb) * 4 + ca) * 128 + Math.round(sc * 100);
+    const key = base * 64 + Math.round(k * 8);
+    let e = _kc.get(key);
+    if (!e && _miss > 40) {          // too many new sprites this frame: reuse one at another scale, or draw directly
+      const old = _pbase.get(base);
+      if (old && _kc.get(old.key) === old.e) e = old.e;
+      else {
+        pose.phase = phase || 0; pose.moving = moving; pose.sit = !!sit; pose.mood = mood;
+        pose.bags = nb; pose.carry = carry || null; pose.action = action || null; pose.t = T;
+        setAt(x, y, sc * dir, sc); Art.person(c, look, pose);
+        return;
+      }
+    }
+    if (!e) {
+      e = kmake(key, PB.x * sc, PB.y * sc, PB.w * sc, PB.h * sc, k, g => {
+        g.scale(sc * dir, sc);
+        const seed = look.seed || 0;
+        pose.phase = walkF < 8 ? walkF / 8 * walkPeriod(look.kind) : 0; pose.moving = moving; pose.sit = !!sit;
+        pose.mood = MOOD_V[mb]; pose.bags = nb; pose.carry = carry || null; pose.action = action || null;
+        pose.t = act ? tF / 6 : moving ? noBlink(1.3, seed) : noBlink(tF * 0.715, seed);
+        Art.person(g, look, pose);
+      });
+      _pbase.set(base, { key, e });
+    }
+    e.used = _frame;
+    setDev(); blit(e, x, y);
+  }
   function drawPerson(a, x, y, sc) {
-    pose.phase = a.phase || 0; pose.moving = !!a.moving; pose.sit = !!a.sit; pose.mood = a.mood;
-    pose.bags = a.bags || 0; pose.carry = a.carry || null; pose.action = a.action || null; pose.t = T;
-    setAt(x, y, sc * (a.dir < 0 ? -1 : 1), sc);
-    Art.person(c, a.look, pose);
-  }
-  const _kpose = { t: 0, mood: 82, action: null };
-  function drawItem(it) {
-    const ox = it.col * CELL, oy = -it.floor * FLOOR_H, w = it.w * CELL;
-    if (ox > view.r || ox + w < view.l || oy - FLOOR_H > view.b || oy < view.t) return;
-    setAt(ox, oy, 1, 1);
-    const sb = ShopArt.sprite(it.type, it.level, 'back', it.flip, it.broken);
-    c.drawImage(sb.canvas, sb.x, sb.y, sb.w, sb.h);
-    ShopArt.live(c, it, T);
-    const d = ITEMS[it.type];
-    if (typeof d.keeper === 'number' && it.keeperLook) {
-      const kx = d.keeper * w;
-      _kpose.t = T; setAt(ox + kx, oy, d.keeper <= 0.5 ? 1 : -1, 1);
-      Art.person(c, it.keeperLook, _kpose);
-      setAt(ox, oy, 1, 1);
-    }
-    if (it.type !== 'elevator') {
-      const sf = ShopArt.sprite(it.type, it.level, 'front', it.flip, it.broken);
-      if (!sf.empty) c.drawImage(sf.canvas, sf.x, sf.y, sf.w, sf.h);
-    }
-  }
-  function drawElevatorFront(it) {
-    const ox = it.col * CELL, oy = -it.floor * FLOOR_H;
-    if (ox > view.r || ox + it.w * CELL < view.l || oy - FLOOR_H > view.b || oy < view.t) return;
-    setAt(ox, oy, 1, 1);
-    const sf = ShopArt.sprite(it.type, it.level, 'front', it.flip, it.broken);
-    if (!sf.empty) c.drawImage(sf.canvas, sf.x, sf.y, sf.w, sf.h);
+    figure(a.look, x, y, a.dir < 0 ? -1 : 1, sc, a.moving, a.phase, a.sit, a.mood, a.bags, a.carry, a.action);
   }
 
   const _inside = [], _corr = [], _riders = new Set();
@@ -1239,7 +1392,7 @@ const Render = (() => {
     return a.x > view.l - pad && a.x < view.r + pad && a.y > view.t - pad && a.y < view.b + 80;
   }
   function drawPeople(s) {
-    // elevator cars with their riders
+    // elevator cars with their riders, then the landing portals in front of them
     _riders.clear();
     for (const sh of Game.shafts) {
       const car = sh.car; if (!car) continue;
@@ -1251,7 +1404,8 @@ const Render = (() => {
       setAt(sh.x, car.y, 1, 1);
       ShopArt.elevatorCar(c, { doors: car.doors, t: T, layer: 'front' });
     }
-    for (const it of s.items) if (it.type === 'elevator') drawElevatorFront(it);
+    setDev();
+    for (const it of s.items) if (it.type === 'elevator' && itemVisible(it)) { const e = frontEntry(it); if (e) blit(e, it.col * CELL, -it.floor * FLOOR_H); }
 
     _inside.length = 0; _corr.length = 0;
     const lists = [Game.visitors, Game.staff];
@@ -1261,11 +1415,13 @@ const Render = (() => {
     }
     for (const a of _inside) drawPerson(a, a.x, a.y - 3, (a.scale || 1) * 0.94);
     // litter
+    const lk = capK(4);
+    setDev();
     for (const l of Game.litter) {
       const y = -l.floor * FLOOR_H;
       if (l.x < view.l - 20 || l.x > view.r + 20 || y < view.t || y > view.b + 20) continue;
-      setAt(l.x, y - 1, 1, 1);
-      Art.litter(c, l.kind);
+      const kind = (l.kind | 0) & 3, key = 'litter|' + kind + '|' + lk;
+      blit(kget(key) || kmake(key, -14, -14, 28, 18, lk, g => Art.litter(g, kind)), l.x, y - 1);
     }
     _corr.sort((a, b) => a.x - b.x);
     for (const a of _corr) drawPerson(a, a.x, a.y, a.scale || 1);
@@ -1277,13 +1433,18 @@ const Render = (() => {
   }
   function drawBubbles() {
     if (R.cam.zoom < 0.5) return;
-    setWorld();
+    const k = capK(4);
+    setDev();
     const lists = [Game.visitors, Game.staff];
     for (const arr of lists) for (const a of arr) {
       if (!a.bubble || a.hidden || !visible(a, 40)) continue;
       const sc = (a.scale || 1) * (a.depth === 1 ? 0.94 : 1);
-      const al2 = clamp(a.bubble.t / 0.35, 0, 1);
-      Art.bubble(c, a.x + 5 * (a.dir < 0 ? -1 : 1), a.y - (a.depth === 1 ? 3 : 0) - 47 * sc, a.bubble.icon, al2);
+      const al2 = clamp(a.bubble.t / 0.35, 0, 1), icon = a.bubble.icon;
+      const key = 'bub|' + icon + '|' + k;
+      const e = kget(key) || kmake(key, -17, -40, 34, 42, k, g => Art.bubble(g, 0, 0, icon, 1));
+      c.globalAlpha = al2;
+      blit(e, a.x + 5 * (a.dir < 0 ? -1 : 1), a.y - (a.depth === 1 ? 3 : 0) - 47 * sc);
+      c.globalAlpha = 1;
     }
   }
   function drawFx() {
@@ -1541,28 +1702,34 @@ const Render = (() => {
     L = computeLight(); R.light = L;
     updateCamera(dt);
     K = dpr * R.cam.zoom;
+    _frame++; _miss = 0;
+    if (Math.abs(K - KC) > 1e-9) { _kcT += dt; if (_kcT > 0.22 || _frame < 3) { KC = K; _kcT = 0; } } else _kcT = 0;
+    OX = Math.round(Wd / 2 - R.cam.x * K); OY = Math.round(Hd / 2 - R.cam.y * K);
+    sweepK();
     const hw = W / 2 / R.cam.zoom, hh = H / 2 / R.cam.zoom;
     view.l = R.cam.x - hw - 10; view.r = R.cam.x + hw + 10; view.t = R.cam.y - hh - 10; view.b = R.cam.y + hh + 10;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = true;
-    drawSky();
+    const pf = R.profile ? (R.prof || (R.prof = {})) : null;
+    let tp = pf ? performance.now() : 0;
+    const lap = pf ? (name => { if (R.profile === 'flush') c.getImageData(0, 0, 1, 1); const n = performance.now(); pf[name] = (pf[name] || 0) + n - tp; tp = n; }) : null;
+    drawSky(); if (pf) lap('sky');
     const s = Game.s;
     if (s) {
-      drawBackdrop();
+      drawBackdrop(); if (pf) lap('backdrop');
       tickCars(dt * (R.cinematic ? 1 : clamp(Game.speed || 0, 0, 1.5)));
-      drawStreet();
-      drawShell(s);
-      for (const it of s.items) drawItem(it);
+      drawStreet(); if (pf) lap('street');
+      drawBuilding(s); if (pf) lap('building');
       drawWalls(s);
-      drawRoof(s);
-      drawPeople(s);
+      drawRoof(s); if (pf) lap('wallsroof');
+      drawPeople(s); if (pf) lap('people');
       drawBubbles();
-      drawFx();
+      drawFx(); if (pf) lap('bubblesfx');
       drawGhost();
       drawSelection();
-      drawMarkers(s);
+      drawMarkers(s); if (pf) lap('overlays');
       drawWeather(s);
-      drawGlow(s);
+      drawGlow(s); if (pf) lap('weatherglow');
     }
     c.setTransform(1, 0, 0, 1, 0, 0);
     const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
