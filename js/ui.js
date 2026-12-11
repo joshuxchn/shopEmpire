@@ -1696,6 +1696,12 @@ const UI = (function () {
   function update(dt) {
     if (!st.inited) return;
     if (st.bannerTimer > 0) {
+      // keep the banner below the toast stack so the two never overlap
+      const b = $('banner'), tb = $('toasts');
+      let y = Math.max((st.hudH || (st.hudH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hud-h')) || 58)) + 80, window.innerHeight * 0.27);
+      if (tb.children.length) y = Math.max(y, tb.getBoundingClientRect().bottom + 12);
+      y = Math.round(y);
+      if (st.bannerY !== y) { st.bannerY = y; b.style.top = y + 'px'; }
       st.bannerTimer -= dt;
       if (st.bannerTimer <= 0) { const b = $('banner'); b.classList.add('out'); setTimeout(() => { if (st.bannerTimer <= 0) b.classList.add('hidden'); }, 400); }
     }

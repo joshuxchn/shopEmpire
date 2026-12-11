@@ -349,7 +349,7 @@ button { font-family: inherit; }
 .tip.out { animation: fadeDown .3s ease forwards; }
 .banner {
   position: absolute; left: 50%; top: max(calc(var(--hud-h) + 80px), 27vh); transform: translateX(-50%); z-index: 6; pointer-events: none;
-  text-align: center; min-width: 360px; max-width: 80vw; animation: bannerIn .6s cubic-bezier(.2, 1.5, .4, 1);
+  text-align: center; min-width: 360px; max-width: 80vw; animation: bannerIn .6s cubic-bezier(.2, 1.5, .4, 1); transition: top .25s ease;
 }
 .banner .rib {
   position: relative; background: var(--coral); color: #fff; border: 3px solid var(--plum); border-radius: 14px; padding: 8px 36px;
