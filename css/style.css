@@ -40,6 +40,10 @@ html, body {
 #game.pointing { cursor: pointer; }
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
 #ui > * { pointer-events: auto; }
+#ui > #toasts, #ui > #banner, #ui > #hud, #ui > #buildbar { pointer-events: none; }
+/* no browser pinch-zoom on the game; scrolling areas still scroll by touch */
+html, body, #ui { touch-action: none; }
+.p-body, .modal-body, .tray-cards, .screen { touch-action: pan-x pan-y; }
 .hidden { display: none !important; }
 img { -webkit-user-drag: none; user-drag: none; }
 button { font-family: inherit; }
