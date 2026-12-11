@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Topfloor — shop art gallery (js/shopart.js)</title>
+<style>
+  body { margin: 16px; background: #d6d1ca; font: 14px/1.35 "Trebuchet MS", system-ui, sans-serif; color: #3b2f45; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 22px 0 6px; }
+  p { margin: 2px 0 8px; color: #6b5b78; max-width: 1100px; }
+  canvas { display: block; background: #e8e3db; border-radius: 8px; }
+  code { background: #e8e3db; padding: 1px 4px; border-radius: 4px; }
+  #thumbs { display: flex; flex-wrap: wrap; gap: 8px; max-width: 1500px; }
+  .card { background: #fff7e6; border: 2px solid #3b2f45; border-radius: 10px; padding: 6px 6px 4px; text-align: center; font-size: 11px; font-weight: 600; }
+  .card img { display: block; width: 96px; height: 72px; }
+</style>
+</head>
+<body>
+<h1>Topfloor — shop art gallery</h1>
+<p>Everything <code>ShopArt</code> draws, composited the way the renderer does it: back sprite → live overlay → shopkeeper → front sprite → customers.
+  Options: <code>?z=2</code> zoom, <code>?t=1.5</code> freeze the clock, <code>?live=0</code> draw once, <code>?people=0</code> hide the figures,
+  <code>?direct=1</code> use <code>ShopArt.draw</code> instead of cached sprites, <code>?only=cafe,books</code> a few types only. <span id="perf"></span></p>
+<div id="root"></div>
+<h2 id="thumbs-h">Thumbnails — <code>ShopArt.thumb(type, 96, 72)</code> on build-menu cards</h2>
+<div id="thumbs"></div>
+
+<script src="../js/util.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/gfx.js"></script>
+<script src="../js/art.js"></script>
+<script src="../js/shopart.js"></script>
+<script>
+'use strict';
+const Q = new URLSearchParams(location.search);
+const Z = +(Q.get('z') || 2), LIVE = Q.get('live') !== '0', PEOPLE = Q.get('people') !== '0', DIRECT = Q.get('direct') === '1';
+const FREEZE = Q.get('t') !== null ? +Q.get('t') : null;
+const ONLY = Q.get('only') ? Q.get('only').split(',') : null;
+Math.random = mulberry32(+(Q.get('seed') || 11));           // reproducible figures
+const DPR = window.devicePixelRatio || 1;
+const root = document.getElementById('root');
+const UIFONT = 'system-ui, sans-serif';
+const HAS_ART = typeof Art !== 'undefined';
+const CELLS = [];                 // { id, section, x, y, w, h } in CSS px relative to the section canvas (for screenshots)
+const SECTIONS = [];              // { id, cv, c, w, h, draw(c, t) }
+window.GALLERY = { cells: CELLS, sections: SECTIONS, errors: [] };
+window.addEventListener('error', e => window.GALLERY.errors.push(String(e.message)));
+
+function section(id, title, note, w, h, draw) {
+  const s = document.createElement('section'); s.id = id;
+  const h2 = document.createElement('h2'); h2.textContent = title; s.appendChild(h2);
+  if (note) { const p = document.createElement('p'); p.textContent = note; s.appendChild(p); }
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(w * DPR); cv.height = Math.round(h * DPR);
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  s.appendChild(cv); root.appendChild(s);
+  const c = cv.getContext('2d');
+  const sec = { id, cv, c, w, h, draw };
+  SECTIONS.push(sec);
+  return sec;
+}
+function label(c, str, x, y, size, col, align) {
+  Gfx.text(c, str, x, y, { size: size || 10, fill: col || '#6b5b78', weight: 600, font: UIFONT, align: align || 'left' });
+}
+
+// ---------- figures ----------
+const looks = {};
+function lookFor(key, kind) {
+  if (!HAS_ART) return null;
+  if (!looks[key]) looks[key] = Art.makeLook(kind);
+  return looks[key];
+}
+const awake = (look, t) => t + 1.5 - ((look.seed * 0.37) % 3.6) + 3.6;
+function person(c, look, x, y, dir, sc, pose) {
+  if (!HAS_ART || !PEOPLE || !look) return;
+  c.save(); c.translate(x, y); c.scale(dir * sc, sc);
+  Art.person(c, look, pose);
+  c.restore();
+}
+const KINDS = ['adult', 'teen', 'kid', 'senior', 'biz', 'tourist'];
+const kscale = k => (VISITOR_TYPES[k] ? VISITOR_TYPES[k].scale : 1);
+
+// ---------- the renderer's compositing ----------
+// o: { level, flip, broken, t, id, n (customers), bg (draw corridor backdrop) }
+function backdrop(c, W, upper) {
+  c.fillStyle = '#efe6da'; c.fillRect(-8, -ROOM_H, W + 16, ROOM_H);                 // corridor wall
+  c.fillStyle = '#e2d7c8'; c.fillRect(-8, -30, W + 16, 30);
+  c.fillStyle = '#d8ccbb'; c.fillRect(-8, -6, W + 16, 6);
+  c.fillStyle = '#b9aec4'; c.fillRect(-8, -FLOOR_H, W + 16, SLAB);                  // slab above
+  c.fillStyle = '#a79bb3'; c.fillRect(-8, -FLOOR_H + SLAB - 2, W + 16, 2);
+  c.fillStyle = '#b9aec4'; c.fillRect(-8, 0, W + 16, SLAB);                         // slab below
+  if (upper) { c.fillStyle = '#efe6da'; c.fillRect(-8, -FLOOR_H - 56, W + 16, 56); c.fillStyle = '#d8ccbb'; c.fillRect(-8, -FLOOR_H - 6, W + 16, 6); }
+}
+function composite(c, type, o) {
+  const d = ITEMS[type], W = d.w * CELL, level = o.level || 1, t = o.t || 0;
+  const it = { type, level, flip: !!o.flip, broken: !!o.broken, id: o.id || 0, w: d.w };
+  if (DIRECT) ShopArt.draw(c, type, { level, layer: 'back', flip: it.flip, broken: it.broken });
+  else { const s = ShopArt.sprite(type, level, 'back', it.flip, it.broken); c.drawImage(s.canvas, s.x, s.y, s.w, s.h); }
+  ShopArt.live(c, it, t);
+  if (typeof d.keeper === 'number') {
+    const k = lookFor('keeper-' + type, 'keeper');
+    if (k) person(c, k, d.keeper * W, 0, d.keeper <= 0.5 ? 1 : -1, 1, { t: awake(k, t), mood: 80 });
+  }
+  if (DIRECT) ShopArt.draw(c, type, { level, layer: 'front', flip: it.flip, broken: it.broken });
+  else { const s = ShopArt.sprite(type, level, 'front', it.flip, it.broken); c.drawImage(s.canvas, s.x, s.y, s.w, s.h); }
+  // customers inside (depth 1: a little higher and smaller)
+  const sp = ShopArt.spots(type, level), n = Math.min(o.n === undefined ? 2 : o.n, sp.length);
+  if (!d.hide) {
+    for (let i = 0; i < n; i++) {
+      const idx = n >= sp.length ? i : (i === 0 ? 0 : Math.min(sp.length - 1, Math.max(1, Math.round(sp.length * 0.6))));
+      const kind = KINDS[(hashStr(type) + i * 3) % (d.tier === 3 ? 2 : KINDS.length)];
+      const lk = lookFor('c-' + type + '-' + i, kind);
+      if (!lk) continue;
+      const kx = typeof d.keeper === 'number' ? d.keeper * W : W / 2 + (i ? -1 : 1) * 30;
+      person(c, lk, sp[idx], -3, kx >= sp[idx] ? 1 : -1, 0.94 * kscale(kind), { t: awake(lk, t), sit: !!d.sit, action: d.action || null, mood: 85, bags: d.cat === 'shop' && i ? 1 : 0 });
+    }
+  }
+}
+function cell(sec, id, cx, cy, wWorld, hWorld) {
+  CELLS.push({ id, section: sec, x: cx - 10 * Z, y: cy - (hWorld + 4) * Z, w: (wWorld + 20) * Z, h: (hWorld + 22) * Z });
+}
+
+// ---------- 1. every item, levels 1 - 3 ----------
+const CATS = [['food', 'Food & drink'], ['shop', 'Stores'], ['fun', 'Fun'], ['service', 'Services'], ['decor', 'Decor'], ['transport', 'Transport']];
+const GAP = 22, ROWH = FLOOR_H + 34;
+for (const [cat, title] of CATS) {
+  const types = Object.keys(ITEMS).filter(k => ITEMS[k].cat === cat && (!ONLY || ONLY.indexOf(k) >= 0));
+  if (!types.length) continue;
+  const levels = cat === 'decor' || cat === 'transport' ? [1] : [1, 2, 3];
+  if (cat === 'decor' || cat === 'transport') {
+    // one row, items side by side
+    let x = 16; const pos = [];
+    for (const k of types) { pos.push(x); x += ITEMS[k].w * CELL + GAP + 14; }
+    const sec = section('cat-' + cat, title, null, (x + 8) * Z, (ROWH + 10) * Z, (c, t) => {
+      types.forEach((k, i) => {
+        const W = ITEMS[k].w * CELL;
+        c.save(); c.translate(pos[i] * Z, (FLOOR_H + 14) * Z); c.scale(Z, Z);
+        backdrop(c, W, cat === 'transport');
+        composite(c, k, { level: 1, t, id: i });
+        if (cat === 'transport' && k !== 'elevator') riders(c, { type: k, w: ITEMS[k].w, flip: false }, t, i);
+        if (k === 'elevator') { carAt(c, 0, ((t * 0.4) % 2 < 1) ? Math.min(1, ((t * 0.4) % 1) * 3) : Math.max(0, 1 - ((t * 0.4) % 1) * 3), t, 2); const s = ShopArt.sprite(k, 1, 'front'); void s; }
+        c.restore();
+        label(c, k + ' — ' + ITEMS[k].name, pos[i] * Z, (FLOOR_H + 26) * Z, 11, '#3b2f45');
+      });
+    });
+    types.forEach((k, i) => cell(sec.id, k + '-1', pos[i] * Z, (FLOOR_H + 14) * Z, ITEMS[k].w * CELL, FLOOR_H));
+    continue;
+  }
+  const maxW = Math.max(...types.map(k => ITEMS[k].w * CELL));
+  const colW = maxW + GAP + 8;
+  const sec = section('cat-' + cat, title + ' — levels 1, 2, 3', null, (16 + colW * levels.length) * Z, (types.length * ROWH + 8) * Z, (c, t) => {
+    types.forEach((k, r) => {
+      const W = ITEMS[k].w * CELL;
+      levels.forEach((lv, j) => {
+        c.save(); c.translate((16 + j * colW) * Z, (r * ROWH + FLOOR_H + 6) * Z); c.scale(Z, Z);
+        backdrop(c, W);
+        composite(c, k, { level: lv, t, id: r * 3 + j });
+        c.restore();
+        label(c, k + ' L' + lv + (j ? '' : ' — ' + ITEMS[k].name), (16 + j * colW) * Z, (r * ROWH + FLOOR_H + 23) * Z, 11, '#3b2f45');
+      });
+    });
+  });
+  types.forEach((k, r) => levels.forEach((lv, j) => cell(sec.id, k + '-' + lv, (16 + j * colW) * Z, (r * ROWH + FLOOR_H + 6) * Z, ITEMS[k].w * CELL, FLOOR_H)));
+}
+
+// people on stairs / escalators, following ShopArt.escEnds
+function riders(c, item, t, seed) {
+  const e = ShopArt.escEnds(item);
+  for (let i = 0; i < 3; i++) {
+    const kind = KINDS[(i + seed) % KINDS.length], lk = lookFor('r-' + seed + '-' + i, kind);
+    if (!lk) continue;
+    const down = i === 2;
+    let p = ((FREEZE === null ? t * 0.16 : 0) + [0.12, 0.55, 0.85][i]) % 1;
+    if (down) p = 1 - p;
+    const x = e.x0 + (e.x1 - e.x0) * p, y = e.y0 + (e.y1 - e.y0) * p;
+    const dir = (e.x1 > e.x0 ? 1 : -1) * (down ? -1 : 1);
+    person(c, lk, x, y, dir, kscale(kind), { t: awake(lk, t), moving: item.type === 'stairs', phase: t * 9 + i, mood: 75 });
+  }
+  // the two landing feet
+  c.fillStyle = '#e84855'; c.fillRect(e.x0 - 1, e.y0 - 1, 2, 2); c.fillRect(e.x1 - 1, e.y1 - 1, 2, 2);
+}
+// an elevator car with riders, floor-left at (0, y)
+function carAt(c, y, doors, t, n) {
+  c.save(); c.translate(0, y);
+  ShopArt.elevatorCar(c, { doors, t, layer: 'back' });
+  for (let i = 0; i < n; i++) {
+    const kind = KINDS[(i * 2 + 1) % KINDS.length], lk = lookFor('e-' + i, kind);
+    if (lk) person(c, lk, 14 + (i * 2 % 6) * 8.8, 0, i % 2 ? -1 : 1, kscale(kind), { t: awake(lk, t), mood: 70 });
+  }
+  ShopArt.elevatorCar(c, { doors, t, layer: 'front' });
+  c.restore();
+}
+
+// ---------- 2. flipped + broken variants ----------
+if (!ONLY) (function variants() {
+  const list = [
+    ['stairs', { flip: true }, 'stairs flipped'], ['escalator', { flip: true }, 'escalator flipped'],
+    ['escalator', { broken: true }, 'escalator broken'], ['escalator', { flip: true, broken: true }, 'escalator flipped + broken'],
+    ['elevator', { broken: true }, 'elevator broken'], ['vending', { broken: true }, 'vending broken'], ['vending', { broken: true, level: 3 }, 'vending L3 broken'],
+    ['atm', { broken: true }, 'atm broken'], ['arcade', { broken: true }, 'arcade broken'],
+  ];
+  let x = 16; const pos = [];
+  for (const v of list) { pos.push(x); x += ITEMS[v[0]].w * CELL + GAP + 14; }
+  const sec = section('variants', 'Flipped and broken variants', 'Red dots mark ShopArt.escEnds; the figures walk the straight line between them.', (x + 8) * Z, (ROWH + 10) * Z, (c, t) => {
+    list.forEach((v, i) => {
+      const k = v[0], o = v[1], W = ITEMS[k].w * CELL;
+      c.save(); c.translate(pos[i] * Z, (FLOOR_H + 14) * Z); c.scale(Z, Z);
+      backdrop(c, W, ITEMS[k].cat === 'transport');
+      composite(c, k, { level: o.level || 1, flip: o.flip, broken: o.broken, t, id: i + 3, n: k === 'arcade' ? 2 : 0 });
+      if (k === 'stairs' || k === 'escalator') riders(c, { type: k, w: ITEMS[k].w, flip: !!o.flip }, t, i + 5);
+      if (k === 'elevator') carAt(c, 0, 0, t, 0);
+      c.restore();
+      label(c, v[2], pos[i] * Z, (FLOOR_H + 26) * Z, 11, '#3b2f45');
+    });
+  });
+  list.forEach((v, i) => cell(sec.id, 'var-' + i, pos[i] * Z, (FLOOR_H + 14) * Z, ITEMS[v[0]].w * CELL, FLOOR_H));
+})();
+
+// ---------- 3. elevator shafts ----------
+if (!ONLY) (function shafts() {
+  const FLOORS = 3, cols = [['doors 0 (closed), ground floor', 0, 0], ['doors 0.5, floor 1', 1, 0.5], ['doors 1 (open), floor 2', 2, 1], ['moving between floors', 0.45, 0], ['animated', -1, -1]];
+  const colW = 2 * CELL + 70, H = FLOORS * FLOOR_H + 30;
+  const sec = section('shaft', 'Elevator: three stacked sections make one shaft; the car is drawn by the renderer', 'Order here: slabs → section back → live → section front → car back → riders → car front.', (16 + cols.length * colW) * Z, (H + 14) * Z, (c, t) => {
+    cols.forEach((col, i) => {
+      const x0 = 16 + i * colW + 24;
+      c.save(); c.translate(x0 * Z, (H - 8) * Z); c.scale(Z, Z);
+      for (let f = 0; f < FLOORS; f++) { c.save(); c.translate(-24, -f * FLOOR_H); backdrop(c, 2 * CELL + 48); c.restore(); }
+      for (let f = 0; f < FLOORS; f++) {
+        c.save(); c.translate(0, -f * FLOOR_H);
+        const it = { type: 'elevator', level: 1, id: f, w: 2 };
+        const sb = ShopArt.sprite('elevator', 1, 'back'); c.drawImage(sb.canvas, sb.x, sb.y, sb.w, sb.h);
+        ShopArt.live(c, it, t);
+        const sf = ShopArt.sprite('elevator', 1, 'front'); c.drawImage(sf.canvas, sf.x, sf.y, sf.w, sf.h);
+        c.restore();
+      }
+      let fl = col[1], doors = col[2];
+      if (fl < 0) {                                  // a little SCAN ride
+        const cyc = (t * 0.22) % 2, p = cyc < 1 ? cyc : 2 - cyc, seg = p * (FLOORS - 1), f0 = Math.round(seg);
+        const near = Math.abs(seg - f0);
+        fl = near < 0.18 ? f0 : seg; doors = near < 0.18 ? Math.min(1, (0.18 - near) * 14) : 0;
+      }
+      carAt(c, -fl * FLOOR_H, doors, t, 3);
+      // people waiting beside the door
+      const w1 = lookFor('w-1', 'adult'), w2 = lookFor('w-2', 'senior');
+      person(c, w1, -12, 0, 1, 1, { t: awake(w1 || { seed: 1 }, t), mood: 60 });
+      person(c, w2, 2 * CELL + 12, -FLOOR_H, -1, 0.96, { t: awake(w2 || { seed: 2 }, t), mood: 60 });
+      c.restore();
+      label(c, col[0], (16 + i * colW) * Z, (H + 4) * Z, 11, '#3b2f45');
+    });
+  });
+  cols.forEach((col, i) => CELLS.push({ id: 'shaft-' + i, section: sec.id, x: (16 + i * colW) * Z, y: 0, w: colW * Z, h: (H + 14) * Z }));
+})();
+
+// ---------- 4. a street of shops at true size ----------
+if (!ONLY) (function street() {
+  const rows = [
+    ['cafe', 'vending', 'books', 'plant', 'bench', 'pretzel', 'escalator', 'bin', 'toys', 'atm', 'flowers', 'icecream', 'restroom', 'elevator', 'burger', 'statue'],
+    ['clothes', 'music', 'fountain', 'shoes', 'escalator', 'juice', 'salon', 'jewel', 'elevator', 'gadgets', 'plant', 'sports'],
+    ['arcade', 'karaoke', 'stairs', 'noodle', 'cinema', 'elevator', 'bistro', 'bin', 'grocer'],
+  ];
+  const lv = { cafe: 2, books: 1, burger: 3, clothes: 2, jewel: 3, arcade: 2, bistro: 3, toys: 2, music: 1, noodle: 2 };
+  // align the elevator columns: pad rows so the elevator sits at the same x
+  const widths = rows.map(r => r.reduce((a, k) => a + ITEMS[k].w, 0));
+  const cols = Math.max(...widths) + 2;
+  const plan = rows.map(r => {
+    const out = []; let col = 1;
+    const ei = r.indexOf('elevator'), before = r.slice(0, ei).reduce((a, k) => a + ITEMS[k].w, 0);
+    const target = 26;                                 // elevator column
+    r.forEach((k, i) => { if (i === ei) col = Math.max(col, target); out.push({ k, col }); col += ITEMS[k].w; if (i < ei && i === ei - 1) void before; });
+    return out;
+  });
+  const maxCol = Math.max(cols, ...plan.map(p => p[p.length - 1].col + ITEMS[p[p.length - 1].k].w + 1));
+  for (const zz of [1, 2]) {
+    const BW = maxCol * CELL, H = rows.length * FLOOR_H + 26;
+    section('street-' + zz, 'A mall strip at zoom ' + zz + (zz === 1 ? ' (true game size)' : ''), null, (BW + 24) * zz, (H + 8) * zz, (c, t) => {
+      c.save(); c.scale(zz, zz); c.translate(12, H - 10);
+      for (let f = 0; f < rows.length; f++) {
+        c.save(); c.translate(0, -f * FLOOR_H);
+        c.fillStyle = '#f1e8dc'; c.fillRect(0, -ROOM_H, BW, ROOM_H);
+        c.fillStyle = '#e6dccd'; c.fillRect(0, -30, BW, 30);
+        c.fillStyle = '#d9cdbd'; for (let x = 0; x < BW; x += 18) c.fillRect(x, -6, 17, 6);
+        c.fillStyle = '#b9aec4'; c.fillRect(0, -FLOOR_H, BW, SLAB); c.fillStyle = '#9d91ab'; c.fillRect(0, -FLOOR_H + SLAB - 1.5, BW, 1.5);
+        c.restore();
+      }
+      c.fillStyle = '#b9aec4'; c.fillRect(0, 0, BW, 6);
+      plan.forEach((r, f) => r.forEach((p, i) => {
+        c.save(); c.translate(p.col * CELL, -f * FLOOR_H);
+        composite(c, p.k, { level: lv[p.k] || 1, t, id: f * 20 + i, n: ITEMS[p.k].cat === 'decor' ? (p.k === 'bench' ? 1 : 0) : 2 });
+        if (p.k === 'escalator' || p.k === 'stairs') riders(c, { type: p.k, w: ITEMS[p.k].w, flip: false }, t, f * 7 + i);
+        c.restore();
+      }));
+      // one car in the shaft
+      const cyc = (t * 0.2) % 2, pp = cyc < 1 ? cyc : 2 - cyc, seg = pp * (rows.length - 1), f0 = Math.round(seg), near = Math.abs(seg - f0);
+      c.save(); c.translate(26 * CELL, 0);
+      carAt(c, -(near < 0.15 ? f0 : seg) * FLOOR_H, near < 0.15 ? Math.min(1, (0.15 - near) * 16) : 0, t, 2);
+      c.restore();
+      // passers-by in the corridor
+      for (let i = 0; i < 12; i++) {
+        const kind = KINDS[i % KINDS.length], lk = lookFor('p-' + i, kind);
+        if (!lk) continue;
+        const f = i % rows.length, sp = 18 + (i % 4) * 5, dir = i % 2 ? 1 : -1;
+        const x = (((i * 173 + (FREEZE === null ? t * sp * dir : 0)) % BW) + BW) % BW;
+        person(c, lk, x, -f * FLOOR_H, dir, kscale(kind), { t: awake(lk, t), moving: true, phase: x * 0.21 * dir, mood: 70, bags: i % 3 });
+      }
+      c.restore();
+    });
+  }
+})();
+
+// ---------- 5. thumbnails ----------
+(function thumbs() {
+  const box = document.getElementById('thumbs');
+  for (const k of Object.keys(ITEMS)) {
+    if (ONLY && ONLY.indexOf(k) < 0) continue;
+    const d = document.createElement('div'); d.className = 'card';
+    const img = new Image(); img.src = ShopArt.thumb(k, 96, 72); img.alt = k;
+    d.appendChild(img); d.appendChild(document.createTextNode(ITEMS[k].name));
+    box.appendChild(d);
+  }
+})();
+
+// ---------- frame loop ----------
+let t0 = performance.now(), frames = 0, acc = 0, liveMs = 0;
+const _live = ShopArt.live;
+ShopArt.live = function (c, it, t) { const a = performance.now(); _live(c, it, t); liveMs += performance.now() - a; };
+function frame(now) {
+  const t = FREEZE !== null ? FREEZE : (now - t0) / 1000;
+  const a = performance.now();
+  for (const s of SECTIONS) {
+    const r = s.cv.getBoundingClientRect();
+    if (frames > 0 && (r.bottom < -200 || r.top > innerHeight + 200)) continue;      // only repaint what is on screen
+    s.c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    s.c.clearRect(0, 0, s.w, s.h);
+    s.draw(s.c, t);
+  }
+  acc += performance.now() - a; frames++;
+  if (frames % 30 === 0) {
+    document.getElementById('perf').textContent = 'Repaint ' + (acc / 30).toFixed(1) + ' ms per frame, of which ShopArt.live ' + (liveMs / 30).toFixed(2) + ' ms.';
+    acc = 0; liveMs = 0;
+  }
+  window.GALLERY.ready = true;
+  if (LIVE && FREEZE === null) requestAnimationFrame(frame);
+}
+function start() { ShopArt.clearCache(); requestAnimationFrame(frame); }
+if (document.fonts && document.fonts.ready) { let done = false; const go = () => { if (!done) { done = true; start(); } }; document.fonts.ready.then(go); setTimeout(go, 1200); }
+else start();
+</script>
+</body>
+</html>
