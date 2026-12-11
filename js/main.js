@@ -49,6 +49,7 @@
     UI.init();
     await waitFonts(1500);
     try { ShopArt.clearCache(); } catch (e) { /* ignore */ }
+    try { if (Render.clearCache) Render.clearCache(); } catch (e) { /* ignore */ }
     try { Game.startDemo(); } catch (e) { console.error(e); }
     try { Render.resize(); Render.fit(); } catch (e) { console.error(e); }
     UI.showTitle();

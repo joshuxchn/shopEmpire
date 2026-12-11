@@ -29,7 +29,7 @@ const UI = (function () {
         if (v === undefined || v === null || v === false) continue;
         if (k === 'text') e.textContent = v;
         else if (k === 'html') e.innerHTML = v;
-        else if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
+        else if (k === 'style' && typeof v === 'object') { for (const sk in v) { if (sk.startsWith('--')) e.style.setProperty(sk, v[sk]); else e.style[sk] = v[sk]; } }
         else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
         else if (k === 'tip') e.dataset.tip = v;
         else e.setAttribute(k, v === true ? '' : v);
@@ -41,7 +41,10 @@ const UI = (function () {
   function iconURL(name, size) {
     try { return Art.iconURL(name, size || ICON_PX); } catch (e) { return ''; }
   }
-  function img(name, cls, size) { return h('img' + (cls ? '.' + cls : ''), { src: iconURL(name, size), alt: '', draggable: 'false' }); }
+  function img(name, cls, size) {
+    size = size || ICON_PX;
+    return h('img' + (cls ? '.' + cls : ''), { src: iconURL(name, size), alt: '', draggable: 'false', width: size, height: size });
+  }
   function thumbURL(type, w, hh) {
     try { return ShopArt.thumb(type, w, hh); } catch (e) { return ''; }
   }
@@ -265,6 +268,7 @@ const UI = (function () {
     hideGameChrome();
     $('campaign').classList.add('hidden');
     try { Render.cinematic = true; Render.selected = null; Render.ghost = null; } catch (e) { /* ignore */ }
+    layout();
     const el = $('title');
     el.innerHTML = '';
     const word = h('div.word');
@@ -458,6 +462,7 @@ const UI = (function () {
     st.lastSpeed = 1;
     buildDock();
     layout();
+    try { Render.fit(); } catch (e) { /* ignore */ }
     const def = Game.levelDef();
     banner(Game.s.mallName, def && def.blurb, 'home', isNew ? (def && def.sandbox ? 'Free build' : 'New mall') : 'Day ' + Game.s.day);
     if (isNew && def && !def.sandbox) {
@@ -629,6 +634,20 @@ const UI = (function () {
     refreshTray();
     refreshDock();
     layout();
+    keepMallInView();
+  }
+  // Slide the camera up when the tray would hide the ground floor.
+  function keepMallInView() {
+    try {
+      const tray = $('tray');
+      if (tray.classList.contains('hidden') || !Game.s) return;
+      const bb = $('buildbar');      // layout box, not the tray's (it is still animating in)
+      const top = bb.offsetTop - 16;
+      const street = Render.worldToScreen(World.BW() / 2, 0).y;
+      if (street > top) Render.pan(0, top - street);
+      // the camera clamp may stop the pan short: then frame the whole mall above the tray
+      if (Render.worldToScreen(World.BW() / 2, 0).y > top + 12) Render.fit();
+    } catch (e) { /* ignore */ }
   }
   function closeTray() {
     if (!st.cat) return;
@@ -785,6 +804,7 @@ const UI = (function () {
     $('inspector').classList.add('hidden');
     $('inspector').innerHTML = '';
     try { Render.selected = null; } catch (e) { /* ignore */ }
+    layout();
   }
   function panelHead(title, sub, iconNode, color, onClose) {
     const ic = iconNode && iconNode.tagName === 'CANVAS' ? iconNode : iconNode;
@@ -1131,6 +1151,7 @@ const UI = (function () {
     $('panel').classList.add('hidden');
     $('panel').innerHTML = '';
     if (Game.s) refreshDock();
+    layout();
   }
   function openPanel(name) {
     if (st.cat) closeTray();
@@ -1402,7 +1423,7 @@ const UI = (function () {
     const foot = [h('button.btn', { onclick: () => { sfx('click'); closeModal(); } }, img('play', '', 22), 'Keep playing')];
     if (next) foot.push(h('button.btn.teal', { onclick: () => { sfx('click'); Game.save(); closeModal(true); play(next.key, !Game.hasSave(next.key)); } }, img('arrowup', '', 22), 'Next: ' + next.name));
     else foot.push(h('button.btn.teal', { onclick: () => { sfx('click'); closeModal(true); Game.save(); quitToTitle(); showCampaign(); } }, img('goal', '', 22), 'Campaign'));
-    showModal({ name: 'win', title: 'Level complete!', sub: def.name, color: 'var(--sun)', body, foot });
+    showModal({ name: 'win', title: 'Level complete!', sub: def.name, color: '#f4a20c', body, foot });
   }
   function bankrupt() {
     // the bankrupt screen replaces whatever else was waiting
@@ -1636,8 +1657,19 @@ const UI = (function () {
     ins.style.maxHeight = Math.max(200, vh - top - bottom) + 'px';
     tipEl2.style.bottom = bottom + 'px';
     // the tip and the side panel share the left edge: lift the tip over the panel's area if both are open
-    if (!panel.classList.contains('hidden')) tipEl2.style.left = (panel.offsetWidth + 24) + 'px';
-    else tipEl2.style.left = '12px';
+    const pOpen = !panel.classList.contains('hidden'), iOpen = !ins.classList.contains('hidden');
+    // tell the camera which screen edges the UI covers (fit() and the pan clamp respect them)
+    try {
+      if (Render.margins) {
+        const M = Render.margins;
+        if (st.screen === 'game') {
+          M.top = top - 4; M.bottom = bottom; M.left = pOpen ? panel.offsetWidth + 16 : 12; M.right = iOpen ? ins.offsetWidth + 16 : 12;
+        } else { M.top = 0; M.bottom = 0; M.left = 0; M.right = 0; }
+      }
+    } catch (e) { /* ignore */ }
+    if (pOpen && !iOpen) { tipEl2.style.left = 'auto'; tipEl2.style.right = '12px'; }
+    else if (pOpen && iOpen) { tipEl2.style.left = 'auto'; tipEl2.style.right = (ins.offsetWidth + 24) + 'px'; }
+    else { tipEl2.style.left = '12px'; tipEl2.style.right = 'auto'; }
   }
 
   // ==========================================================
