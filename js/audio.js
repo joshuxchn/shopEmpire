@@ -15,7 +15,7 @@
 
 const Sfx = (function () {
   const LS_SOUND = 'topfloor.sound', LS_MUSIC = 'topfloor.music';
-  const SFX_VOL = 0.55, MUSIC_VOL = 0.17;
+  const SFX_VOL = 0.7, MUSIC_VOL = 0.42;
 
   function lsGet(k, def) {
     try {
@@ -99,7 +99,15 @@ const Sfx = (function () {
       mg.gain.setValueAtTime(f * idx, t);
       mg.gain.exponentialRampToValueAtTime(Math.max(0.01, f * idx * 0.08), t + (o.idxDecay || 0.35));
       mod.connect(mg); mg.connect(car.frequency);
-      env(g.gain, t, o.g || 0.1, a, d);
+      if (o.sus) {
+        // electric-piano body: strike, settle to a held level, then fade out
+        const pk = o.g || 0.1;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(pk, t + a);
+        g.gain.exponentialRampToValueAtTime(pk * o.sus, t + a + 0.35);
+        g.gain.exponentialRampToValueAtTime(pk * o.sus * 0.35, t + a + d * 0.75);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+      } else env(g.gain, t, o.g || 0.1, a, d);
       car.connect(g);
       const nodes = [car, mod, mg, g];
       const p = panned(g, o.pan, dest);
@@ -155,18 +163,18 @@ const Sfx = (function () {
       K.noise(t, { type: 'highpass', freq: 4000, g: 0.035, d: 0.015 });
     },
     tick(K, t) {
-      K.tone(t, { f: 1900, f2: 1500, glide: 0.03, type: 'triangle', g: 0.13, a: 0.001, d: 0.035 });
-      K.noise(t, { type: 'bandpass', freq: 3200, q: 4, g: 0.06, d: 0.02 });
+      K.tone(t, { f: 1900, f2: 1500, glide: 0.03, type: 'triangle', g: 0.169, a: 0.001, d: 0.035 });
+      K.noise(t, { type: 'bandpass', freq: 3200, q: 4, g: 0.078, d: 0.02 });
     },
     open(K, t) {
-      K.noise(t, { type: 'bandpass', freq: 600, freq2: 3000, q: 1.2, g: 0.05, a: 0.06, d: 0.18 });
-      K.mallet(t + 0.02, { f: mtof(76), g: 0.1, d: 0.35, pan: -0.15 });
-      K.mallet(t + 0.09, { f: mtof(81), g: 0.11, d: 0.5, pan: 0.15 });
+      K.noise(t, { type: 'bandpass', freq: 600, freq2: 3000, q: 1.2, g: 0.075, a: 0.06, d: 0.18 });
+      K.mallet(t + 0.02, { f: mtof(76), g: 0.15, d: 0.35, pan: -0.15 });
+      K.mallet(t + 0.09, { f: mtof(81), g: 0.165, d: 0.5, pan: 0.15 });
     },
     close(K, t) {
-      K.noise(t, { type: 'bandpass', freq: 2600, freq2: 550, q: 1.2, g: 0.045, a: 0.04, d: 0.2 });
-      K.mallet(t + 0.02, { f: mtof(81), g: 0.1, d: 0.35, pan: 0.15 });
-      K.mallet(t + 0.09, { f: mtof(74), g: 0.1, d: 0.5, pan: -0.15 });
+      K.noise(t, { type: 'bandpass', freq: 2600, freq2: 550, q: 1.2, g: 0.068, a: 0.04, d: 0.2 });
+      K.mallet(t + 0.02, { f: mtof(81), g: 0.15, d: 0.35, pan: 0.15 });
+      K.mallet(t + 0.09, { f: mtof(74), g: 0.15, d: 0.5, pan: -0.15 });
     },
     build(K, t) {
       // soft thud of a block landing, then a rising three-note chime
@@ -189,17 +197,17 @@ const Sfx = (function () {
       // sparkle arpeggio climbing two octaves, with tiny glints on top
       const notes = [72, 76, 79, 83, 84, 88, 91];
       notes.forEach((m, i) =>
-        K.fm(t + i * 0.045, { f: mtof(m), ratio: 3.5, index: 0.8, g: 0.06, d: 0.35 + i * 0.05, pan: -0.45 + i * 0.15 }));
+        K.fm(t + i * 0.045, { f: mtof(m), ratio: 3.5, index: 0.8, g: 0.108, d: 0.35 + i * 0.05, pan: -0.45 + i * 0.15 }));
       for (let i = 0; i < 5; i++)
-        K.tone(t + 0.12 + i * 0.05 + rnd(0, 0.02), { f: mtof(96 + [0, 4, 7, 12, 7][i]), type: 'sine', g: 0.025, d: 0.12, pan: rnd(-0.7, 0.7) });
+        K.tone(t + 0.12 + i * 0.05 + rnd(0, 0.02), { f: mtof(96 + [0, 4, 7, 12, 7][i]), type: 'sine', g: 0.045, d: 0.12, pan: rnd(-0.7, 0.7) });
     },
     coin(K, t) {
       // bright two-step blip; base pitch picked from a pentatonic set
       const base = 83 + [0, 2, 4, 7, 9, 12][Math.floor(Math.random() * 6)];
       const pan = rnd(-0.35, 0.35);
-      K.tone(t, { f: mtof(base), type: 'triangle', g: 0.13, a: 0.002, d: 0.06, pan });
-      K.tone(t + 0.055, { f: mtof(base + 5), type: 'triangle', g: 0.13, a: 0.002, d: 0.2, pan });
-      K.tone(t + 0.055, { f: mtof(base + 17), type: 'sine', g: 0.03, a: 0.002, d: 0.1, pan });
+      K.tone(t, { f: mtof(base), type: 'triangle', g: 0.182, a: 0.002, d: 0.06, pan });
+      K.tone(t + 0.055, { f: mtof(base + 5), type: 'triangle', g: 0.182, a: 0.002, d: 0.2, pan });
+      K.tone(t + 0.055, { f: mtof(base + 17), type: 'sine', g: 0.042, a: 0.002, d: 0.1, pan });
     },
     error(K, t) {
       // soft low "uh-uh"
@@ -210,24 +218,24 @@ const Sfx = (function () {
     },
     hire(K, t) {
       // friendly "hi there!": an upward swoop and a warm electric-piano pair
-      K.tone(t, { f: mtof(67), f2: mtof(74), glide: 0.09, type: 'sine', g: 0.09, a: 0.01, d: 0.13 });
-      K.fm(t + 0.1, { f: mtof(72), ratio: 1, index: 1.4, g: 0.1, d: 0.4, pan: -0.15 });
-      K.fm(t + 0.2, { f: mtof(79), ratio: 1, index: 1.4, g: 0.1, d: 0.6, pan: 0.15 });
-      K.fm(t + 0.2, { f: mtof(76), ratio: 1, index: 1.0, g: 0.06, d: 0.6 });
+      K.tone(t, { f: mtof(67), f2: mtof(74), glide: 0.09, type: 'sine', g: 0.126, a: 0.01, d: 0.13 });
+      K.fm(t + 0.1, { f: mtof(72), ratio: 1, index: 1.4, g: 0.14, d: 0.4, pan: -0.15 });
+      K.fm(t + 0.2, { f: mtof(79), ratio: 1, index: 1.4, g: 0.14, d: 0.6, pan: 0.15 });
+      K.fm(t + 0.2, { f: mtof(76), ratio: 1, index: 1.0, g: 0.084, d: 0.6 });
     },
     alert(K, t) {
       // two-tone attention chime, repeated, slightly softer the second time
       for (let r = 0; r < 2; r++) {
         const tt = t + r * 0.3, k = r ? 0.75 : 1;
-        K.fm(tt, { f: mtof(81), ratio: 2, index: 0.9, g: 0.1 * k, d: 0.2 });
-        K.fm(tt + 0.13, { f: mtof(77), ratio: 2, index: 0.9, g: 0.1 * k, d: 0.28 });
+        K.fm(tt, { f: mtof(81), ratio: 2, index: 0.9, g: 0.16 * k, d: 0.2 });
+        K.fm(tt + 0.13, { f: mtof(77), ratio: 2, index: 0.9, g: 0.16 * k, d: 0.28 });
       }
     },
     day(K, t) {
       // gentle morning bell with a soft fifth underneath
-      K.fm(t, { f: mtof(79), ratio: 3.51, index: 1.1, idxDecay: 1.0, g: 0.12, d: 2.0 });
-      K.fm(t + 0.01, { f: mtof(72), ratio: 2.0, index: 0.5, g: 0.06, d: 1.6 });
-      K.fm(t + 0.35, { f: mtof(84), ratio: 3.51, index: 0.8, idxDecay: 0.8, g: 0.06, d: 1.6 });
+      K.fm(t, { f: mtof(79), ratio: 3.51, index: 1.1, idxDecay: 1.0, g: 0.156, d: 2.0 });
+      K.fm(t + 0.01, { f: mtof(72), ratio: 2.0, index: 0.5, g: 0.078, d: 1.6 });
+      K.fm(t + 0.35, { f: mtof(84), ratio: 3.51, index: 0.8, idxDecay: 0.8, g: 0.078, d: 1.6 });
     },
     win(K, t) {
       // short bright fanfare: pickup triplet, held major chord, sparkle
@@ -285,7 +293,7 @@ const Sfx = (function () {
 
   const M = {
     on: false, timer: null, bus: null, nextT: 0, step: 0, bar: 0,
-    key: 53, prog: PROGS[0], night: false, level: 1, phrase: true, lastNote: 72,
+    key: 53, prog: PROGS[0], night: false, barNight: false, level: 1, phrase: true, lastNote: 72,
     melOct: 0,
   };
 
@@ -345,8 +353,9 @@ const Sfx = (function () {
   function scheduleStep(t) {
     const K = A.kit, bus = M.bus;
     const night = M.night;
-    const stepLen = 60 / (night ? 58 : 80) / 2;
     const s = M.step % 8;            // eighth note inside the bar
+    if (s === 0) M.barNight = night;  // tempo only changes on a bar line
+    const stepLen = 60 / (M.barNight ? 58 : 80) / 2;
     if (s === 0) {
       if (M.bar % 8 === 0 || M.freshSection) {
         M.freshSection = false;
@@ -364,11 +373,11 @@ const Sfx = (function () {
     // electric-piano chord
     if (newChord) {
       notes.forEach((n, i) => K.fm(t + i * (night ? 0.035 : 0.012) + hum(),
-        { f: mtof(n), ratio: 1, index: night ? 0.9 : 1.3, g: 0.055, a: 0.006, d: night ? 6 : 4.2, dest: bus.dry, pan: -0.3 + 0.6 * i / notes.length }));
+        { f: mtof(n), ratio: 1, index: night ? 0.9 : 1.3, g: 0.055, sus: 0.45, a: 0.006, d: night ? 8.5 : 6.2, dest: bus.dry, pan: -0.3 + 0.6 * i / notes.length }));
     } else if (s === 0) {
       // second bar of the chord: a softer re-voicing so the harmony never drops out
       notes.slice(1).forEach((n, i) => K.fm(t + i * 0.03 + hum(),
-        { f: mtof(n), ratio: 1, index: 0.8, g: 0.03, a: 0.01, d: night ? 4.5 : 3.0, dest: bus.dry, pan: 0.3 - 0.6 * i / notes.length }));
+        { f: mtof(n), ratio: 1, index: 0.8, g: 0.032, sus: 0.5, a: 0.01, d: night ? 5 : 4, dest: bus.dry, pan: 0.3 - 0.6 * i / notes.length }));
     } else if (!night && M.level >= 2 && (s === 3 || s === 6) && Math.random() < 0.5) {
       notes.slice(1).forEach(n => K.fm(t + hum(), { f: mtof(n), ratio: 1, index: 1.0, g: 0.03, d: 0.9, dest: bus.dry }));
     } else if (M.level === 1 && s % 2 === 1 && Math.random() < (night ? 0.25 : 0.35)) {
@@ -412,10 +421,10 @@ const Sfx = (function () {
     if (!M.bus || !A.ctx) return;
     const t = A.ctx.currentTime;
     M.bus.lp.frequency.setTargetAtTime(M.night ? 1500 : 3800, t, 1.5);
+    M.bus.delay.delayTime.setTargetAtTime(M.night ? 0.776 : 0.5625, t, 0.5);
   }
 
-  function buildMusicBus() {
-    const ctx = A.ctx;
+  function buildMusicBus(ctx, dest) {
     const gain = ctx.createGain(), lp = ctx.createBiquadFilter();
     const dry = ctx.createGain(), wet = ctx.createGain();
     const delay = ctx.createDelay(1.5), fb = ctx.createGain(), dlp = ctx.createBiquadFilter(), send = ctx.createGain();
@@ -424,12 +433,12 @@ const Sfx = (function () {
     dry.connect(lp); wet.connect(lp);
     // echo on melody: dotted-eighth-ish delay, darkened feedback
     wet.connect(send); send.gain.value = 0.35;
-    send.connect(delay); delay.delayTime.value = 0.56;
+    send.connect(delay); delay.delayTime.value = M.night ? 0.776 : 0.5625;   // dotted eighth
     delay.connect(dlp); dlp.type = 'lowpass'; dlp.frequency.value = 2200;
     dlp.connect(fb); fb.gain.value = 0.35; fb.connect(delay);
     dlp.connect(lp);
-    lp.connect(gain); gain.connect(A.master);
-    return { gain, lp, dry, wet, all: [gain, lp, dry, wet, delay, fb, dlp, send] };
+    lp.connect(gain); gain.connect(dest);
+    return { gain, lp, dry, wet, delay, all: [gain, lp, dry, wet, delay, fb, dlp, send] };
   }
 
   function startMusic() {
@@ -437,7 +446,7 @@ const Sfx = (function () {
     const ctx = A.ctx;
     M.on = true;
     M.night = autoNight();
-    M.bus = buildMusicBus();
+    M.bus = buildMusicBus(ctx, A.master);
     M.bus.gain.gain.setValueAtTime(0, ctx.currentTime);
     M.bus.gain.gain.linearRampToValueAtTime(MUSIC_VOL, ctx.currentTime + 2.5);
     M.step = 0; M.bar = 0; M.level = 1;
@@ -449,7 +458,7 @@ const Sfx = (function () {
       if (M.nextT < now - 0.3) M.nextT = now + 0.05;      // timer was stalled: skip, don't burst
       let guard = 0;
       while (M.nextT < now + 0.2 && guard++ < 16) {
-        try { M.nextT += scheduleStep(M.nextT); } catch (e) { M.nextT += 0.3; }
+        try { M.nextT += scheduleStep(M.nextT); } catch (e) { M.nextT += 0.3; A._errors++; A._lastError = e; }
       }
     };
     pump();
@@ -481,7 +490,7 @@ const Sfx = (function () {
     musicOn: lsGet(LS_MUSIC, true),
     ctx: null, master: null, sfxBus: null, kit: null,
     unlocked: false, hidden: false, nightForced: null,
-    _lastCoin: 0, _lastPlay: {},
+    _lastCoin: 0, _lastPlay: {}, _errors: 0, _lastError: null,
 
     unlock() {
       try {
@@ -554,9 +563,25 @@ const Sfx = (function () {
     get musicPlaying() { return M.on; },
     get liveVoices() { return this.kit ? this.kit.live : 0; },
 
-    // test hooks: render an effect / a stretch of music into any context
+    // test hooks: render an effect / a stretch of music into any (offline) context
     _fx: FX,
     _makeKit: makeKit,
+    _renderMusic(ctx, dest, seconds, night) {
+      const saved = Object.assign({}, M), savedKit = A.kit, savedForced = A.nightForced;
+      try {
+        A.kit = makeKit(ctx, dest);
+        A.nightForced = !!night;
+        M.bus = buildMusicBus(ctx, dest);
+        M.bus.gain.gain.value = MUSIC_VOL;
+        M.night = !!night; M.step = 0; M.bar = 0; M.level = 1;
+        let t = 0.05;
+        while (t < seconds) t += scheduleStep(t);
+        return A.kit;
+      } finally {
+        Object.assign(M, saved);
+        A.kit = savedKit; A.nightForced = savedForced;
+      }
+    },
   };
 
   function onVisibility() {
