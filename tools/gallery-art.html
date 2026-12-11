@@ -273,7 +273,22 @@ section('bus', 'Bus — door closed / open at zoom 2, zoom 1 with people, door h
     }
   }
   const ms = (performance.now() - a) / N;
-  document.getElementById('perf').textContent = 'Perf: 250 × Art.person = ' + ms.toFixed(2) + ' ms per frame.';
+  // the same crowd on a software canvas with a read-back, which forces the frame to be rasterised
+  const sw = document.createElement('canvas'); sw.width = 1200; sw.height = 400;
+  const sc = sw.getContext('2d', { willReadFrequently: true });
+  const M = 12, b0 = performance.now();
+  for (let f = 0; f < M; f++) {
+    sc.clearRect(0, 0, 1200, 400);
+    for (let i = 0; i < crowd.length; i++) {
+      sc.save(); sc.translate(20 + (i % 50) * 23, 80 + Math.floor(i / 50) * 70);
+      Art.person(sc, crowd[i], { moving: i % 3 !== 0, phase: f * 0.3 + i, t: f / 60, bags: i % 4, action: i % 7 === 0 ? 'eat' : null, mood: (i * 13) % 100 });
+      sc.restore();
+    }
+    sc.getImageData(0, 0, 1, 1);
+  }
+  const ms2 = (performance.now() - b0) / M;
+  document.getElementById('perf').textContent = 'Perf, 250 × Art.person per frame: ' + ms.toFixed(1) + ' ms of canvas calls, ' + ms2.toFixed(1) + ' ms when the frame is rasterised in software (worst case, no GPU).';
+  window.__perf2 = ms2;
   window.__perf = ms;
 })();
 window.__ready = true;

@@ -612,6 +612,7 @@ const Art = (() => {
   const BLUSH = 'rgba(255,105,105,0.34)';
   const SEAT_H = 8.5;       // assumed seat height (world px) for the sit pose
   const STRIDE = 0.21;      // phase radians per world pixel the walk cycle is tuned for (AG.PHASE_PER_PX)
+  const LOD2 = 0.62 * 0.62;  // below this (device px per unit)² the sub-pixel details of a person are skipped
   const FINK = '#241a2e';   // face ink: a touch darker than INK so eyes read on dark skin
 
   function kindScale(kind) {
@@ -839,7 +840,7 @@ const Art = (() => {
     const hx = sx + dx, hy = sy + dy;
     if (sleeve === 2) {
       limb(c, sx, sy, ex, ey, hx, hy, w, col);
-      c.beginPath(); c.arc(hx, hy, w * 0.56, 0, TAU); fs(c, skin, 1.1);
+      c.beginPath(); c.arc(hx, hy, w * 0.58, 0, TAU); c.fillStyle = skin; c.fill();
     } else {
       limb(c, sx, sy, ex, ey, hx, hy, w, skin);
       if (sleeve === 1) {
@@ -850,11 +851,36 @@ const Art = (() => {
     }
     _hx = hx; _hy = hy;
   }
+  // Outlines of simple shapes are painted as two fills (ink silhouette, then the colour inset by the
+  // outline width): thin strokes are by far the most expensive thing to rasterise. o = half the outline width.
+  function ocirc(c, x, y, r, col, o) {
+    c.beginPath(); c.arc(x, y, r + o, 0, TAU); c.fillStyle = INK; c.fill();
+    c.beginPath(); c.arc(x, y, r - o, 0, TAU); c.fillStyle = col; c.fill();
+  }
+  function oell(c, x, y, rx, ry, rot, col, o) {
+    c.beginPath(); c.ellipse(x, y, rx + o, ry + o, rot, 0, TAU); c.fillStyle = INK; c.fill();
+    c.beginPath(); c.ellipse(x, y, rx - o, ry - o, rot, 0, TAU); c.fillStyle = col; c.fill();
+  }
+  function orr(c, x, y, w, h, r, col, o) {
+    rr(c, x - o, y - o, w + o * 2, h + o * 2, r + o); c.fillStyle = INK; c.fill();
+    rr(c, x + o, y + o, w - o * 2, h - o * 2, r > o ? r - o : 0.1); c.fillStyle = col; c.fill();
+  }
+  function dome(c, cy, r, col, o) {          // half disc centred on x = 0, flat side down at y = cy
+    c.beginPath(); c.arc(0, cy, r + o, PI, TAU); c.lineTo(r + o, cy + o); c.lineTo(-r - o, cy + o); c.closePath(); c.fillStyle = INK; c.fill();
+    const a = o / (r - o);
+    c.beginPath(); c.arc(0, cy, r - o, PI + a, TAU - a); c.closePath(); c.fillStyle = col; c.fill();
+  }
   function shoeAt(c, ax, ay, rot, col) {
     const co = Math.cos(rot), si = Math.sin(rot);
-    c.beginPath();
-    c.ellipse(ax + 1.2 * co - 1.8 * si, ay + 1.2 * si + 1.8 * co, 3.5, 3, rot, PI, TAU);
-    c.closePath(); fs(c, col, 1.2);
+    const cx = ax + 1.2 * co - 1.8 * si, cy = ay + 1.2 * si + 1.8 * co;      // middle of the sole
+    c.beginPath(); c.ellipse(cx - 0.6 * si, cy + 0.6 * co, 4.1, 4.2, rot, PI, TAU); c.closePath(); c.fillStyle = INK; c.fill();
+    c.beginPath(); c.ellipse(cx + 0.6 * si, cy - 0.6 * co, 2.9, 1.8, rot, PI, TAU); c.closePath(); c.fillStyle = col; c.fill();
+  }
+  // a straight standing leg from the hip down to the ankle at y = -1.8 (same look as leg() at rest)
+  function standLeg(c, x, y0, w, col, shoe) {
+    c.fillStyle = INK; c.fillRect(x - w / 2 - 1.15, y0, w + 2.3, -1.2 - y0);
+    c.fillStyle = col; c.fillRect(x - w / 2, y0, w, -1.2 - y0);
+    shoeAt(c, x, -1.8, 0, shoe);
   }
   function leg(c, x0, y0, th, bend, T, w, col, shoe) {
     const a1 = th + bend * 0.5, a2 = a1 - bend;
@@ -863,8 +889,9 @@ const Art = (() => {
     limb(c, x0, y0, kx, ky, ax, ay, w, col);
     shoeAt(c, ax, ay, bend * 0.5, shoe);
   }
-  function torsoPath(c, tw, y0, y1, lx, flare) {
-    const rt = 4.6, rb = 3;
+  function torsoPath(c, tw, y0, y1, lx, flare, d) {
+    const rt = 4.6 + d, rb = 3 + d;
+    tw += d; y0 -= d; y1 += d;
     c.beginPath();
     c.moveTo(-tw + lx + rt, y0);
     c.lineTo(tw + lx - rt, y0); c.quadraticCurveTo(tw + lx, y0, tw + lx * 0.8, y0 + rt);
@@ -877,13 +904,15 @@ const Art = (() => {
   // ---------- things people hold ----------
   function bag(c, x, y, col) {              // hangs from a hand at (x, y)
     c.beginPath(); c.moveTo(x - 2.3, y + 3); c.quadraticCurveTo(x, y - 1.8, x + 2.3, y + 3); ink(c, 1);
-    rr(c, x - 3.8, y + 2.6, 7.6, 7.7, 1.1); fs(c, col, 1.2);
-    c.fillStyle = dk(col); c.fillRect(x - 3.2, y + 3.3, 6.4, 1.5);
+    rr(c, x - 4.4, y + 2, 8.8, 8.9, 1.6); c.fillStyle = INK; c.fill();
+    c.fillStyle = col; c.fillRect(x - 3.2, y + 3.2, 6.4, 6.5);
+    c.fillStyle = dk(col); c.fillRect(x - 3.2, y + 3.2, 6.4, 1.6);
   }
   function floorBag(c, x, col) {            // stands on the floor (next to a sitting shopper)
     c.beginPath(); c.moveTo(x - 2.2, -8); c.quadraticCurveTo(x, -12.4, x + 2.2, -8); ink(c, 1);
-    rr(c, x - 3.8, -8.3, 7.6, 7.9, 1.1); fs(c, col, 1.2);
-    c.fillStyle = dk(col); c.fillRect(x - 3.2, -7.6, 6.4, 1.5);
+    rr(c, x - 4.4, -8.9, 8.8, 9.1, 1.6); c.fillStyle = INK; c.fill();
+    c.fillStyle = col; c.fillRect(x - 3.2, -7.7, 6.4, 6.7);
+    c.fillStyle = dk(col); c.fillRect(x - 3.2, -7.7, 6.4, 1.6);
   }
   function cup(c, x, y) {
     c.beginPath(); c.moveTo(x + 0.4, y - 3.2); c.lineTo(x + 2, y - 7); ink(c, 1.2, K.red);
@@ -904,7 +933,7 @@ const Art = (() => {
     c.fillStyle = K.red; c.fillRect(x - 1.9, y - 2, 1.2, 4.8); c.fillRect(x + 0.7, y - 2, 1.2, 4.8);
   }
   function notepad(c, x, y) {
-    rr(c, x - 1.4, y - 5, 5.8, 7.2, 0.8); fs(c, K.white, 1.1);
+    orr(c, x - 1.4, y - 5, 5.8, 7.2, 0.8, K.white, 0.55);
     c.fillStyle = K.coral; c.fillRect(x - 0.9, y - 4.5, 4.8, 1.4);
     c.beginPath(); c.moveTo(x - 0.2, y - 1.6); c.lineTo(x + 3.2, y - 1.6); c.moveTo(x - 0.2, y + 0.2); c.lineTo(x + 2.4, y + 0.2); ink(c, 0.6, INK_SOFT);
   }
@@ -914,7 +943,7 @@ const Art = (() => {
   }
   function briefcase(c, x, y, col) {
     c.beginPath(); c.moveTo(x - 2, y + 2.2); c.quadraticCurveTo(x, y - 1, x + 2, y + 2.2); ink(c, 1.1);
-    rr(c, x - 4.9, y + 1.8, 9.8, 6.8, 1.2); fs(c, col, 1.2);
+    orr(c, x - 4.9, y + 1.8, 9.8, 6.8, 1.2, col, 0.6);
     c.fillStyle = K.yellow; c.fillRect(x - 0.9, y + 3.9, 1.8, 1.5);
     c.beginPath(); c.moveTo(x - 4.6, y + 4.3); c.lineTo(x - 1, y + 4.3); c.moveTo(x + 1, y + 4.3); c.lineTo(x + 4.6, y + 4.3); ink(c, 0.7);
   }
@@ -967,15 +996,15 @@ const Art = (() => {
   function hairBack(c, L, sw) {
     const col = L.hair;
     switch (L.hs) {
-      case 'long': rr(c, -10.7, -3, 9.8, 19.6, 4.2); fs(c, col, 1.3); break;
-      case 'pony': c.beginPath(); c.ellipse(-10.5 - sw, 2.8, 2.6, 5.5, 0.55 + sw * 0.1, 0, TAU); fs(c, col, 1.3); break;
-      case 'bun': c.beginPath(); c.arc(-6.8, -8.4, 4.2, 0, TAU); fs(c, col, 1.3); break;
+      case 'long': orr(c, -10.7, -3, 9.8, 19.6, 4.2, col, 0.65); break;
+      case 'pony': oell(c, -10.5 - sw, 2.8, 2.6, 5.5, 0.55 + sw * 0.1, col, 0.65); break;
+      case 'bun': ocirc(c, -6.8, -8.4, 4.2, col, 0.65); break;
       case 'pigtails':
-        c.beginPath(); c.ellipse(10.2, 3, 2.3, 4.2, -0.4, 0, TAU); fs(c, col, 1.2);
-        c.beginPath(); c.ellipse(-10.8 - sw * 0.6, 3.8, 3.2, 5.2, 0.45, 0, TAU); fs(c, col, 1.3);
+        oell(c, 10.2, 3, 2.3, 4.2, -0.4, col, 0.6);
+        oell(c, -10.8 - sw * 0.6, 3.8, 3.2, 5.2, 0.45, col, 0.65);
         break;
-      case 'afro': curls(c, -0.9, -4.4, 8.9, 4.3, 9); fs(c, col, 1.3); break;
-      case 'perm': curls(c, -0.9, -3.2, 7.4, 3.9, 8); fs(c, col, 1.3); break;
+      case 'afro': curls(c, -0.9, -4.4, 8.9, 4.95, 9); c.fillStyle = INK; c.fill(); curls(c, -0.9, -4.4, 8.9, 3.65, 9); c.fillStyle = col; c.fill(); break;
+      case 'perm': curls(c, -0.9, -3.2, 7.4, 4.55, 8); c.fillStyle = INK; c.fill(); curls(c, -0.9, -3.2, 7.4, 3.25, 8); c.fillStyle = col; c.fill(); break;
     }
   }
   function hairFront(c, L) {
@@ -983,8 +1012,9 @@ const Art = (() => {
     if (s === 'bald') return;
     c.beginPath();
     if (s === 'mohawk') {
-      c.moveTo(8.6 * Math.cos(PI * 1.74), 8.6 * Math.sin(PI * 1.74));
-      c.quadraticCurveTo(8.4, -13.8, 1.2, -15); c.quadraticCurveTo(-8, -15.6, -10, -5); c.lineTo(-8.26, -2.4);
+      // a punk crest: spikes from the forehead back to the nape
+      c.moveTo(5.9, -6.26); c.lineTo(8.6, -12.2); c.lineTo(3.4, -10.4); c.lineTo(2.2, -15.6); c.lineTo(-1.6, -10.9);
+      c.lineTo(-5.4, -14.6); c.lineTo(-6.2, -9.4); c.lineTo(-11.2, -9.6); c.lineTo(-8.8, -5.2); c.lineTo(-8.26, -2.4);
       c.arc(0, 0, 8.6, PI * 1.09, PI * 1.74); c.closePath(); fs(c, L.hair, 1.3);
       return;
     }
@@ -1022,58 +1052,58 @@ const Art = (() => {
     const col = L.hatCol || K.coral, c2 = L.hat2 || K.cream;
     switch (L.hat) {
       case 'cap':
-        rr(c, 5, -5.1, 11.6, 2.8, 1.3); fs(c, dk(col), 1.2);
-        c.beginPath(); c.arc(0, -2.7, 9.9, PI, TAU); c.closePath(); fs(c, col, 1.3);
-        c.beginPath(); c.arc(0.2, -12.5, 1.2, 0, TAU); fs(c, c2, 0.9);
+        orr(c, 5, -5.1, 11.6, 2.8, 1.3, dk(col), 0.6);
+        dome(c, -2.7, 9.9, col, 0.65);
+        ocirc(c, 0.2, -12.5, 1.2, c2, 0.45);
         break;
       case 'beanie':
-        c.beginPath(); c.arc(0, -3.4, 10, PI, TAU); c.closePath(); fs(c, col, 1.3);
-        rr(c, -10.4, -6.3, 20.8, 3.7, 1.6); fs(c, c2, 1.2);
-        c.beginPath(); c.arc(0, -14.3, 2.4, 0, TAU); fs(c, c2, 1.1);
+        dome(c, -3.4, 10, col, 0.65);
+        orr(c, -10.4, -6.3, 20.8, 3.7, 1.6, c2, 0.6);
+        ocirc(c, 0, -14.3, 2.4, c2, 0.55);
         break;
       case 'sunhat':
-        c.beginPath(); c.ellipse(0.8, -5.2, 15.4, 3.3, -0.05, 0, TAU); fs(c, col, 1.3);
+        oell(c, 0.8, -5.2, 15.4, 3.3, -0.05, col, 0.65);
         c.beginPath(); c.moveTo(-7.8, -5.6); c.bezierCurveTo(-8.4, -16.4, 8.8, -16.4, 8.2, -5.9); c.quadraticCurveTo(0.2, -3.9, -7.8, -5.6); c.closePath(); fs(c, col, 1.3);
         c.beginPath(); c.moveTo(-7.7, -7.8); c.quadraticCurveTo(0.2, -6, 8.1, -8); ink(c, 2.1, c2);
         break;
       case 'peaked':
         c.beginPath(); c.moveTo(-9.4, -4.2); c.lineTo(-10.8, -10.4); c.quadraticCurveTo(0, -16.6, 11.2, -10.6); c.lineTo(9.6, -4.2); c.closePath(); fs(c, col, 1.3);
-        rr(c, -9.7, -6.5, 19.5, 3, 1); fs(c, dk(col), 1.1);
+        orr(c, -9.7, -6.5, 19.5, 3, 1, dk(col), 0.55);
         c.beginPath(); c.moveTo(4.4, -3.8); c.lineTo(14.8, -2.5); c.quadraticCurveTo(15.4, -0.4, 12.6, -0.7); c.lineTo(4.4, -1.6); c.closePath(); fs(c, K.night, 1.1);
-        c.beginPath(); c.arc(5.2, -9.8, 1.8, 0, TAU); fs(c, c2, 0.9);
+        ocirc(c, 5.2, -9.8, 1.8, c2, 0.45);
         break;
       case 'hardhat':
-        rr(c, -10.6, -5.4, 24.6, 2.9, 1.3); fs(c, dk(col), 1.2);
-        c.beginPath(); c.arc(0, -4.2, 10.1, PI, TAU); c.closePath(); fs(c, col, 1.3);
-        rr(c, -1.9, -15.3, 3.8, 11.1, 1.8); fs(c, lt(col), 1);
+        orr(c, -10.6, -5.4, 24.6, 2.9, 1.3, dk(col), 0.6);
+        dome(c, -4.2, 10.1, col, 0.65);
+        orr(c, -1.9, -15.3, 3.8, 11.1, 1.8, lt(col), 0.5);
         break;
       case 'phones':
         c.beginPath(); c.moveTo(-4.7, 0.2); c.bezierCurveTo(-6.6, -6.4, -3.8, -10.5, 1.9, -10.9); ostroke(c, 1.8, c2, 1);
-        c.beginPath(); c.ellipse(-4.4, 2.1, 3, 3.6, 0.1, 0, TAU); fs(c, col, 1.2);
+        oell(c, -4.4, 2.1, 3, 3.6, 0.1, col, 0.6);
         c.beginPath(); c.arc(-4.4, 2.1, 1.2, 0, TAU); c.fillStyle = dk(col); c.fill();
         break;
       case 'visor':
-        rr(c, 4, -5.9, 12, 2.6, 1.2); fs(c, dk(col), 1.2);
-        rr(c, -8.7, -7, 17.6, 3, 1.3); fs(c, col, 1.2);
+        orr(c, 4, -5.9, 12, 2.6, 1.2, dk(col), 0.6);
+        orr(c, -8.7, -7, 17.6, 3, 1.3, col, 0.6);
         break;
       case 'kerchief':
         c.beginPath(); c.moveTo(-9, -1.4); c.lineTo(-13, 1.6); c.lineTo(-12.4, -3.6); c.closePath(); fs(c, dk(col), 1.1);
-        c.beginPath(); c.arc(0, -2.4, 9.9, PI, TAU); c.closePath(); fs(c, col, 1.3);
+        dome(c, -2.4, 9.9, col, 0.65);
         break;
       case 'beret':
         c.beginPath(); c.moveTo(-1.2, -12.8); c.lineTo(-0.4, -14.8); ink(c, 1.6);
-        c.beginPath(); c.ellipse(-1.2, -8.4, 10.8, 4.7, -0.14, 0, TAU); fs(c, col, 1.3);
+        oell(c, -1.2, -8.4, 10.8, 4.7, -0.14, col, 0.65);
         break;
     }
   }
   // mouth: 0 by mood, 1 small open (chew), 2 big open (sing / cheer), 3 "o"
-  function drawFace(c, L, mood, blink, mouth, shut, masked) {
+  function drawFace(c, L, mood, blink, mouth, shut, masked, fine) {
     const ex1 = 0.5, ex2 = 5.3, ey = 1.1;
-    if (mood >= 34 && !masked) {
+    if (fine && mood >= 34 && !masked) {
       c.fillStyle = BLUSH; c.beginPath();
       c.ellipse(-1.3, 4, 1.6, 1, 0, 0, TAU); c.ellipse(7.2, 3.8, 1.2, 0.9, 0, 0, TAU); c.fill();
     }
-    if (L.glasses === 1 && !masked) {
+    if (fine && L.glasses === 1 && !masked) {
       c.beginPath(); dot(c, ex1, ey, 2.4); dot(c, ex2, ey, 2.3); c.fillStyle = 'rgba(255,255,255,0.4)'; c.fill();
     }
     if (masked) {
@@ -1087,7 +1117,7 @@ const Art = (() => {
       c.beginPath(); c.moveTo(ex1 - 1.2, ey + 0.4); c.lineTo(ex1 + 1.2, ey + 0.4); c.moveTo(ex2 - 1.1, ey + 0.4); c.lineTo(ex2 + 1.1, ey + 0.4); ink(c, 1.1, FINK);
     } else {
       c.fillStyle = FINK; c.beginPath(); c.ellipse(ex1, ey, 1.25, 1.75, 0, 0, TAU); c.ellipse(ex2, ey, 1.15, 1.7, 0, 0, TAU); c.fill();
-      c.fillStyle = K.white; c.beginPath(); c.arc(ex1 + 0.4, ey - 0.6, 0.45, 0, TAU); c.arc(ex2 + 0.4, ey - 0.6, 0.42, 0, TAU); c.fill();
+      if (fine) { c.fillStyle = K.white; c.beginPath(); c.arc(ex1 + 0.4, ey - 0.6, 0.45, 0, TAU); c.arc(ex2 + 0.4, ey - 0.6, 0.42, 0, TAU); c.fill(); }
     }
     if (mood < 34 && !masked && !shut) {       // brows: worried, or cross when really low
       c.beginPath();
@@ -1095,7 +1125,7 @@ const Art = (() => {
       else { c.moveTo(ex1 - 1.5, ey - 2.4); c.lineTo(ex1 + 1.2, ey - 3.3); c.moveTo(ex2 + 1.4, ey - 2.4); c.lineTo(ex2 - 1.1, ey - 3.3); }
       ink(c, 1, FINK);
     }
-    const g = L.glasses;
+    const g = fine || L.glasses === 2 ? L.glasses : 0;
     if (g === 1) {
       c.beginPath(); dot(c, ex1, ey, 2.4); dot(c, ex2, ey, 2.3);
       c.moveTo(ex1 + 2.4, ey - 0.3); c.lineTo(ex2 - 2.3, ey - 0.3); c.moveTo(ex1 - 2.4, ey - 0.4); c.lineTo(-4.8, ey - 1);
@@ -1149,6 +1179,10 @@ const Art = (() => {
     const legL = B.leg - 1.8, T = legL / 2;
     const skin = L.skin, topC = L.topCol || K.teal, botC = L.botCol || '#3d5a80', top = L.top;
     const BG = L.bags && L.bags.length > 2 ? L.bags : BAGS;
+
+    // level of detail: drawn very small (zoomed far out), details under a pixel are not worth their draw calls
+    let fine = true;
+    if (c.getTransform) { const m = c.getTransform(); fine = m.a * m.a + m.b * m.b > LOD2; }
 
     c.save();
     c.lineCap = 'round'; c.lineJoin = 'round';
@@ -1254,12 +1288,12 @@ const Art = (() => {
 
     // ---- backpack ----
     if (L.pack) {
-      rr(c, -tw - 4.6 + lx, shY + 1, 7, 12, 2.8); fs(c, L.pack, 1.3);
-      rr(c, -tw - 4.6 + lx, shY + 7, 4.6, 4.6, 1.4); fs(c, dk(L.pack), 1);
+      orr(c, -tw - 4.6 + lx, shY + 1, 7, 12, 2.8, L.pack, 0.65);
+      if (fine) { rr(c, -tw - 4.6 + lx, shY + 7, 4.6, 4.6, 1.4); fs(c, dk(L.pack), 1); }
     }
     // ---- far arm + what it holds ----
-    if (!farLate && act !== 'style') {
-      armTo(c, sFx, sFy, fTx, fTy, U, AW, dk(sleeveC), dk(skin), sl);
+    if (!farLate && act !== 'style' && (fine || moving || fBag > 0)) {
+      armTo(c, sFx, sFy, fTx, fTy, U, AW, dk(sleeveC), dk(skin), sl === 1 ? 0 : sl);
       if (fBag > 0) { if (fBag > 2) bag(c, _hx - 3.4, _hy + 0.6, BG[2]); if (fBag > 1) bag(c, _hx + 3, _hy + 0.4, BG[fBag > 2 ? 0 : nBag ? 2 : 0]); bag(c, _hx, _hy, BG[1]); }
     }
     // ---- legs ----
@@ -1269,14 +1303,16 @@ const Art = (() => {
       const dangle = ay < -3 ? Math.sin(t * 3.6 + seed) * 1.4 : 0;      // feet that do not reach the floor swing a little
       limb(c, hFx, hipY, hFx + kx + 0.8, hipY - 0.6, hFx + kx + 1.6 - dangle, ay, LW, dk(legC)); shoeAt(c, hFx + kx + 1.6 - dangle, ay, 0, dk(L.shoe));
       limb(c, hNx, hipY, hNx + kx + 0.6, hipY - 0.3, hNx + kx + 1.2 + dangle, ay, LW, legC); shoeAt(c, hNx + kx + 1.2 + dangle, ay, 0, L.shoe);
+    } else if (!moving) {
+      standLeg(c, hFx, hipY, LW, dk(legC), dk(L.shoe));
+      standLeg(c, hNx, hipY, LW, legC, L.shoe);
     } else {
       leg(c, hFx, hipY, -SA * sn, Math.max(0, -cs) * 1.15, T, LW, dk(legC), dk(L.shoe));
       leg(c, hNx, hipY, SA * sn, Math.max(0, cs) * 1.15, T, LW, legC, L.shoe);
     }
     // ---- shorts / skirt ----
     if (L.bot === 'shorts') {
-      if (sit) rr(c, -tw + 0.3, hipY - 3.4, tw + hFx + T * 1.15 - 1.8, 6.8, 2.6); else rr(c, -tw + 0.3, hipY - 1.5, tw * 2 - 0.6, 6.6, 2.2);
-      fs(c, botC, 1.3);
+      if (sit) orr(c, -tw + 0.3, hipY - 3.4, tw + hFx + T * 1.15 - 1.8, 6.8, 2.6, botC, 0.65); else orr(c, -tw + 0.3, hipY - 1.5, tw * 2 - 0.6, 6.6, 2.2, botC, 0.65);
     } else if (L.bot === 'skirt') {
       if (sit) rr(c, -tw + 0.3, hipY - 3.6, tw + hFx + T * 1.15 + 2.6, 7.6, 2.8);
       else { c.beginPath(); c.moveTo(-tw + 0.4, hipY - 2); c.lineTo(tw - 0.4, hipY - 2); c.lineTo(tw + 2, hipY + 6.4); c.lineTo(-tw - 2, hipY + 6.4); c.closePath(); }
@@ -1285,8 +1321,9 @@ const Art = (() => {
 
     // ---- torso ----
     const ty0 = shY - 0.8, ty1 = hipY + 1.7;
-    if (top === 'trench' && !sit) { torsoPath(c, tw, ty0, hipY + 8.6, lx, 1.3); fs(c, topC, 1.3); }
-    else { torsoPath(c, tw, ty0, ty1, lx, 0); fs(c, topC, 1.3); }
+    const tyb = top === 'trench' && !sit ? hipY + 8.6 : ty1, tfl = top === 'trench' && !sit ? 1.3 : 0;
+    torsoPath(c, tw, ty0, tyb, lx, tfl, 0.65); c.fillStyle = INK; c.fill();
+    torsoPath(c, tw, ty0, tyb, lx, tfl, -0.65); c.fillStyle = topC; c.fill();
     switch (top) {
       case 'tee':
         if (L.print === 1) { c.fillStyle = L.top2; c.fillRect(-tw + 0.7, shY + 5.2, tw * 2 - 1.4, 2.4); }
@@ -1298,42 +1335,46 @@ const Art = (() => {
         dot(c, -2.8, shY + 4.4, 1.25); dot(c, 1.8, shY + 7.2, 1.25); dot(c, -2.4, shY + 10.2, 1.15); dot(c, 4.3, shY + 3.4, 1); dot(c, 4.2, shY + 11, 1); c.fill();
         break;
       case 'hoodie':
+        if (!fine) break;
         rr(c, -0.6, hipY - 4.6, tw - 0.2, 3.6, 1.4); ink(c, 0.9, dk(topC));
         c.beginPath(); c.moveTo(1.8 + lx, shY + 1.4); c.lineTo(1.6 + lx, shY + 4.4); c.moveTo(4 + lx, shY + 1.4); c.lineTo(4.2 + lx, shY + 4.4); ink(c, 0.9, L.top2);
         break;
       case 'jacket': case 'cardigan':
         c.beginPath(); c.moveTo(0.6 + lx, ty0 + 0.6); c.lineTo(tw - 1.6 + lx, ty0 + 0.6); c.lineTo(tw - 2.2, ty1 - 0.6); c.lineTo(1.6, ty1 - 0.6); c.closePath(); fs(c, L.top2, 1);
-        if (top === 'cardigan') { c.fillStyle = INK; c.beginPath(); c.arc(1.2, shY + 6, 0.6, 0, TAU); c.arc(1.5, shY + 9.6, 0.6, 0, TAU); c.fill(); }
+        if (fine && top === 'cardigan') { c.fillStyle = INK; c.beginPath(); c.arc(1.2, shY + 6, 0.6, 0, TAU); c.arc(1.5, shY + 9.6, 0.6, 0, TAU); c.fill(); }
         break;
       case 'suit':
         c.beginPath(); c.moveTo(0.4 + lx, ty0 + 0.6); c.lineTo(tw - 0.8 + lx, ty0 + 0.6); c.lineTo(3.3 + lx * 0.5, shY + 7.4); c.closePath(); fs(c, L.top2, 1);
         c.beginPath(); c.moveTo(3.2 + lx, shY + 0.6); c.lineTo(4.2 + lx * 0.6, shY + 6.4); c.lineTo(3.3 + lx * 0.5, shY + 8.2); c.lineTo(2.4 + lx * 0.6, shY + 6.4); c.closePath(); c.fillStyle = L.hat2 || K.red; c.fill();
-        c.beginPath(); c.moveTo(3.3, shY + 8.4); c.lineTo(2.9, ty1 - 0.4); ink(c, 0.8);
+        if (fine) { c.beginPath(); c.moveTo(3.3, shY + 8.4); c.lineTo(2.9, ty1 - 0.4); ink(c, 0.8); }
         break;
       case 'overalls':
         c.beginPath(); c.moveTo(-tw, shY + 6.4); c.lineTo(-2.9, shY + 6.4); c.lineTo(-2.9, shY + 1.8); c.lineTo(4.9, shY + 1.8); c.lineTo(4.9, shY + 6.4); c.lineTo(tw, shY + 6.4);
         c.lineTo(tw, ty1 - 3); c.quadraticCurveTo(tw, ty1, tw - 3, ty1); c.lineTo(-tw + 3, ty1); c.quadraticCurveTo(-tw, ty1, -tw, ty1 - 3); c.closePath(); fs(c, botC, 1.2);
+        if (!fine) break;
         c.fillStyle = K.yellow; c.beginPath(); c.arc(-1.7, shY + 3.2, 0.8, 0, TAU); c.arc(3.7, shY + 3.2, 0.8, 0, TAU); c.fill();
         rr(c, -0.6, shY + 7.6, 3.4, 2.8, 0.8); ink(c, 0.8, dk(botC));
         break;
       case 'uniform':
         c.fillStyle = K.night; c.fillRect(-tw + 0.7, hipY - 2.6, tw * 2 - 1.4, 2.1);
         c.fillStyle = L.top2 || K.yellow; c.fillRect(2, hipY - 2.9, 2.2, 2.7);
+        if (!fine) break;
         c.beginPath(); c.moveTo(1.6 + lx, shY + 3.2); c.lineTo(4.8 + lx, shY + 3.2); c.lineTo(4.8 + lx, shY + 5.4); c.lineTo(3.2 + lx, shY + 7); c.lineTo(1.6 + lx, shY + 5.4); c.closePath(); fs(c, L.top2 || K.yellow, 0.9);
         c.beginPath(); c.moveTo(-tw + 1.2, shY + 1.2); c.lineTo(-tw + 4.4, shY + 0.4); ink(c, 1.6, L.top2 || K.yellow);
         break;
       case 'vest':
         c.fillStyle = '#fff59d'; c.fillRect(-tw + 0.7, shY + 4.6, tw * 2 - 1.4, 1.8); c.fillRect(-tw + 0.7, hipY - 4.2, tw * 2 - 1.4, 1.8);
-        c.beginPath(); c.moveTo(2.6 + lx, ty0 + 0.6); c.lineTo(2.4, ty1 - 0.6); ink(c, 0.9);
+        if (fine) { c.beginPath(); c.moveTo(2.6 + lx, ty0 + 0.6); c.lineTo(2.4, ty1 - 0.6); ink(c, 0.9); }
         break;
       case 'apron':
-        c.beginPath(); c.moveTo(-1.2 + lx, ty0 + 0.4); c.lineTo(-tw + 2.6, shY + 5); c.moveTo(3.8 + lx, ty0 + 0.4); c.lineTo(tw - 1.2, shY + 5); ink(c, 1.3, dk(L.top2));
+        if (fine) { c.beginPath(); c.moveTo(-1.2 + lx, ty0 + 0.4); c.lineTo(-tw + 2.6, shY + 5); c.moveTo(3.8 + lx, ty0 + 0.4); c.lineTo(tw - 1.2, shY + 5); ink(c, 1.3, dk(L.top2)); }
         c.beginPath(); c.moveTo(-tw + 1.6, shY + 4.8); c.lineTo(tw - 0.4, shY + 4.8); c.lineTo(tw + 0.3, sit ? ty1 : hipY + 5.6); c.lineTo(-tw + 1.2, sit ? ty1 : hipY + 5.6); c.closePath(); fs(c, L.top2, 1.2);
-        rr(c, 0, hipY - 3, 4, 3.2, 0.9); ink(c, 0.8, dk(L.top2));
+        if (fine) { rr(c, 0, hipY - 3, 4, 3.2, 0.9); ink(c, 0.8, dk(L.top2)); }
         break;
       case 'trench':
         c.fillStyle = dk(topC); c.fillRect(-tw + 0.7, hipY - 2.6, tw * 2 - 1.4, 2);
         c.fillStyle = K.yellow; c.fillRect(1.9, hipY - 2.9, 2, 2.6);
+        if (!fine) break;
         c.beginPath(); c.moveTo(3 + lx, ty0 + 1); c.lineTo(2.6, (sit ? ty1 : hipY + 8.6) - 0.6); ink(c, 0.8);
         c.fillStyle = INK; c.beginPath(); dot(c, 0.9, shY + 6, 0.65); dot(c, 4.9, shY + 6, 0.65); dot(c, 0.9, shY + 9, 0.65); dot(c, 4.9, shY + 9, 0.65); c.fill();
         break;
@@ -1341,10 +1382,10 @@ const Art = (() => {
         c.beginPath(); c.moveTo(-tw + 0.8, hipY - 2.2); c.lineTo(tw - 0.8, hipY - 2.2); ink(c, 1.5, L.top2);
         break;
     }
-    if (L.pack) { c.beginPath(); c.moveTo(-1.6 + lx, ty0 + 0.4); c.quadraticCurveTo(-0.4, shY + 6, -tw + 1, shY + 9.6); ink(c, 1.8, dk(L.pack)); }
+    if (L.pack && fine) { c.beginPath(); c.moveTo(-1.6 + lx, ty0 + 0.4); c.quadraticCurveTo(-0.4, shY + 6, -tw + 1, shY + 9.6); ink(c, 1.8, dk(L.pack)); }
     if (L.cam && act !== 'style') {
-      c.beginPath(); c.moveTo(-0.6 + lx, ty0 + 0.6); c.lineTo(3.2, shY + 6.6); c.moveTo(5 + lx, ty0 + 0.6); c.lineTo(5, shY + 6.6); ink(c, 0.9);
-      rr(c, 0.8, shY + 6, 6.8, 4.8, 1.2); fs(c, '#59607a', 1.1);
+      if (fine) { c.beginPath(); c.moveTo(-0.6 + lx, ty0 + 0.6); c.lineTo(3.2, shY + 6.6); c.moveTo(5 + lx, ty0 + 0.6); c.lineTo(5, shY + 6.6); ink(c, 0.9); }
+      orr(c, 0.8, shY + 6, 6.8, 4.8, 1.2, '#59607a', 0.55);
       c.beginPath(); c.arc(4.4, shY + 8.4, 1.6, 0, TAU); fs(c, K.glass, 0.8);
     }
     if (act === 'style') {     // salon cape
@@ -1357,22 +1398,26 @@ const Art = (() => {
     const sw = moving ? sn * 1.2 : idle * 0.3;
     c.save();
     c.translate(hx, hy); if (tilt) c.rotate(tilt); c.scale(f, f);
-    if (top === 'hoodie') { c.beginPath(); c.ellipse(-6.2, 8.2, 5.4, 3.7, 0.5, 0, TAU); fs(c, topC, 1.3); }
+    if (top === 'hoodie') oell(c, -6.2, 8.2, 5.4, 3.7, 0.5, topC, 0.65);
     else if (top === 'trench') {
       c.beginPath(); c.moveTo(-8.8, 11); c.lineTo(-7.4, 5.2); c.lineTo(-1.4, 9.8); c.closePath(); fs(c, dk(topC), 1.2);
       rr(c, -3.4, 7.2, 9.6, 3.4, 1.6); fs(c, L.top2, 1.1);
     }
     hairBack(c, L, sw);
-    c.beginPath(); c.ellipse(0, 0, 9.2, 8.9, 0, 0, TAU); fs(c, skin, 1.3);
+    c.beginPath(); c.ellipse(0, 0, 9.85, 9.55, 0, 0, TAU); c.fillStyle = INK; c.fill();
+    c.beginPath(); c.ellipse(0, 0, 8.55, 8.25, 0, 0, TAU); c.fillStyle = skin; c.fill();
     const s = L.hs;
-    if (s === 'bald' || s === 'mohawk') { c.beginPath(); c.arc(-5, 1.8, 2, 0, TAU); fs(c, skin, 1.1); }
-    drawFace(c, L, mood, blink, mouth, shut, carry === 'swag');
+    if (fine && (s === 'bald' || s === 'mohawk')) ocirc(c, -5, 1.8, 2, skin, 0.55);
+    drawFace(c, L, mood, blink, mouth, shut, carry === 'swag', fine);
     hairFront(c, L);
-    if (s === 'balding') { c.beginPath(); c.arc(-3.4, 2, 2, 0, TAU); fs(c, skin, 1.1); }
-    else if (s === 'crop' || s === 'bun' || s === 'pony') { c.beginPath(); c.arc(-4.9, 2.6, 1.9, 0, TAU); fs(c, skin, 1.1); }
-    if (s === 'balding') { /* no shine on a bald crown */ }
-    else if (s !== 'bald' && s !== 'mohawk' && (!L.hat || L.hat === 'phones' || L.hat === 'visor')) {
-      c.beginPath(); c.arc(0, 0, 7.4, PI * 1.3, PI * 1.52); ink(c, 1.5, lt(L.hair));
+    if (fine) {                 // ears that sit on the hair, and a little shine
+      if (s === 'balding') ocirc(c, -3.4, 2, 2, skin, 0.55);
+      else {
+        if (s === 'crop' || s === 'bun' || s === 'pony') ocirc(c, -4.9, 2.6, 1.9, skin, 0.55);
+        if (s !== 'bald' && s !== 'mohawk' && (!L.hat || L.hat === 'phones' || L.hat === 'visor')) {
+          c.beginPath(); c.arc(0, 0, 7.4, PI * 1.3, PI * 1.52); ink(c, 1.5, lt(L.hair));
+        }
+      }
     }
     if (L.hat) hat(c, L);
     c.restore();
