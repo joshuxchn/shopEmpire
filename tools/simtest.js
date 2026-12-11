@@ -3,14 +3,14 @@
 // ============================================================
 // simtest.js — headless test of the Topfloor simulation.
 //
-//   node plaza/tools/simtest.js                 full run (unit checks, maple + harbor, demo, careless play)
-//   node plaza/tools/simtest.js --levels all    every campaign level
-//   node plaza/tools/simtest.js --days 25       longer games
-//   node plaza/tools/simtest.js --seed 7        another random stream
-//   node plaza/tools/simtest.js --quick         unit checks + short games
-//   node plaza/tools/simtest.js --only campaign one part only: units | campaign | demo | careless
-//   node plaza/tools/simtest.js --cadence 15    a slower auto-builder (seconds between its moves)
-//   node plaza/tools/simtest.js --verbose       every check and every move of the auto-builder
+//   node tools/simtest.js                 full run (unit checks, maple + harbor, demo, careless play)
+//   node tools/simtest.js --levels all    every campaign level
+//   node tools/simtest.js --days 25       longer games
+//   node tools/simtest.js --seed 7        another random stream
+//   node tools/simtest.js --quick         unit checks + short games
+//   node tools/simtest.js --only campaign one part only: units | campaign | demo | careless
+//   node tools/simtest.js --cadence 15    a slower auto-builder (seconds between its moves)
+//   node tools/simtest.js --verbose       every check and every move of the auto-builder
 //
 // Loads util/data/world/agents/sim into one vm context (with tiny stubs for
 // Art.makeLook and ShopArt.escEnds), lets an auto-builder play like a sensible

@@ -295,7 +295,7 @@ try/catch. Runtime agents are not saved (visitors are simply re-spawned; staff r
 
 ### 6.7 `tools/simtest.js`
 
-A Node script (`node plaza/tools/simtest.js`) that loads util/data/world/agents/sim into one `vm`
+A Node script (`node tools/simtest.js`) that loads util/data/world/agents/sim into one `vm`
 context with tiny stubs for `Art.makeLook` and `ShopArt.escEnds`, runs an auto-builder for ~15 game
 days on two levels, and asserts: no exceptions, no NaN in money/popularity/positions, visitors get
 served, popularity rises, the level-1 objectives are reachable with sensible play, elevators and
