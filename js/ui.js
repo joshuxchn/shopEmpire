@@ -50,8 +50,9 @@ const UI = (function () {
   }
   function setText(node, str) { if (node && node.textContent !== str) node.textContent = str; }
   function setCls(node, cls, on) { if (node && node.classList.contains(cls) !== !!on) node.classList.toggle(cls, !!on); }
-  function floorName(f) { return f === 0 ? 'Ground floor' : 'Floor ' + (f + 1); }
-  function floorShort(f) { return f === 0 ? 'G' : String(f + 1); }
+  // same labels as the renderer draws beside each floor: G, 1, 2, ...
+  function floorName(f) { return f === 0 ? 'Ground floor' : 'Floor ' + f; }
+  function floorShort(f) { return f === 0 ? 'G' : String(f); }
   function wantLabel(k) { return (NEEDS[k] && NEEDS[k].label) || (WISHES[k] && WISHES[k].label) || k; }
   function catLabel(cat) { const c = BUILD_CATS.find(b => b.key === cat); return c ? c.label : cat; }
   function catIcon(cat) { const c = BUILD_CATS.find(b => b.key === cat); return c ? c.icon : 'shop'; }
@@ -203,8 +204,6 @@ const UI = (function () {
     wrap.classList.remove('hidden');
     st.modal = o;
     if (o.pause !== false && Game.s && !Game.s.demo && Game.speed > 0) { o._resume = Game.speed; Game.speed = 0; }
-    const first = m.querySelector('.modal-foot .btn');
-    if (first) setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);
   }
   function closeModal(silent) {
     const o = st.modal;
@@ -243,8 +242,10 @@ const UI = (function () {
     return h('div', null, grid, keys);
   }
   function showHowTo() {
-    showModal({ name: 'howto', title: 'How to play', sub: 'Build the mall everyone talks about', color: 'var(--teal)', wide: true, body: howToBody(),
-      foot: [h('button.btn.teal', { onclick: () => { sfx('click'); closeModal(); } }, img('check'), 'Got it')] }, st.modal && st.modal.name === 'menu');
+    const fromMenu = !!(st.modal && st.modal.name === 'menu');
+    showModal({ name: 'howto', title: 'How to play', sub: GAME_TAGLINE, color: 'var(--teal)', wide: true, body: howToBody(),
+      onClose: fromMenu ? () => showMenu() : null,
+      foot: [h('button.btn.teal', { onclick: () => { sfx('click'); closeModal(); } }, img('check'), fromMenu ? 'Back' : 'Got it')] }, fromMenu);
   }
 
   // ==========================================================
@@ -320,7 +321,7 @@ const UI = (function () {
       for (let i = 0; i < 24; i++) Gfx.circ(c, R() * W, R() * 50, R() * 0.9 + 0.4, { fill: '#fff', stroke: null });
       Gfx.circ(c, 200, 26, 11, { fill: '#fff4d6', stroke: null });
     } else {
-      Gfx.circ(c, th === 'desert' ? 70 : 210, th === 'desert' ? 46 : 26, 13, { fill: th === 'desert' ? '#fff1b8' : '#ffe066', stroke: null });
+      Gfx.circ(c, th === 'desert' ? 70 : 214, th === 'desert' ? 46 : 52, 12, { fill: th === 'desert' ? '#fff1b8' : '#ffe066', stroke: null });
       for (let i = 0; i < 3; i++) { const x = R() * W, y = 14 + R() * 28; Gfx.ell(c, x, y, 16, 6, { fill: 'rgba(255,255,255,.85)', stroke: null }); Gfx.ell(c, x + 10, y - 4, 10, 6, { fill: 'rgba(255,255,255,.85)', stroke: null }); }
     }
     // backdrop
@@ -601,7 +602,7 @@ const UI = (function () {
     setCls(fb, 'sun', confirm);
     setCls(fb, 'pulse', confirm);
     setCls(fb, 'poor', !max && s.money < cost);
-    fb.dataset.tip = max ? 'This building cannot go any higher' : 'Build floor ' + (s.floors + 1) + ' of ' + s.maxFloors + ' for ' + fmtMoney(cost) + ' (click twice)';
+    fb.dataset.tip = max ? 'This building cannot go any higher' : 'Grow to ' + (s.floors + 1) + ' of ' + s.maxFloors + ' floors for ' + fmtMoney(cost) + ' (click twice)';
   }
   function onAddFloor() {
     const s = Game.s;
@@ -1390,9 +1391,9 @@ const UI = (function () {
     const tiles = h('div.stat-tiles');
     const tile = (ic, v, l, cls) => h('div.tile' + (cls ? '.' + cls : ''), null, img(ic, '', 28), h('div.tv', { text: v }), h('div.tl', { text: l }));
     tiles.append(tile('coin', fmtMoney(rep.income), 'Income'), tile('cash', fmtMoney(rep.expenses), 'Bills'), tile('visitor', String(rep.visitors), 'Visitors'));
-    const pt = h('div.tile.profit-tile', null, img(rep.profit >= 0 ? 'arrowup' : 'arrowdown', '', 34),
-      h('div', null, h('div.tv.' + (rep.profit >= 0 ? 'pos' : 'neg'), { text: (rep.profit >= 0 ? '+' : '') + fmtMoney(rep.profit) }), h('div.tl', { text: 'Profit for the day' })));
-    tiles.append(pt);
+    const pos = rep.profit >= 0;
+    tiles.append(h('div.tile.profit-tile.' + (pos ? 'up' : 'down'), null, img(pos ? 'arrowup' : 'arrowdown', '', 28),
+      h('div.tv', { text: (pos ? '+' : '') + fmtMoney(rep.profit) }), h('div.tl', { text: 'Profit' })));
     const left = h('div.box');
     for (const [label, v, ic] of [['Shop upkeep', rep.upkeep, 'shop'], ['Salaries', rep.salaries, 'staff'], ['Building', rep.building, 'floor'], ['Loan interest', rep.interest, 'finance'], ['Stolen', rep.theft, 'mask']]) {
       if (label === 'Stolen' && !rep.theft) continue;
@@ -1406,7 +1407,7 @@ const UI = (function () {
     const body = h('div', null, tiles, h('div.report-grid', null, h('div', null, h('div.sec-t', null, 'Expenses'), left), h('div', null, h('div.sec-t', null, 'Visitors'), right)));
     if (rep.missing && rep.missing.length) {
       const ml = h('div.miss-list');
-      for (const [k, n] of rep.missing) ml.append(h('div.miss', null, img(k, '', 24), h('span', { text: wantLabel(k) }), h('b', { text: plural(n, 'visitor') })));
+      for (const [k, n] of rep.missing) ml.append(h('div.miss', null, img(k, '', 24), h('span', { text: wantLabel(k) }), h('b', { text: '×' + n })));
       body.append(h('div.sec', { style: { marginTop: '12px' } }, h('div.sec-t', null, img('question', '', 18), 'Visitors could not find'), ml));
     } else body.append(h('div.note', { text: 'Visitors found everything they were looking for. Nice!', style: { marginTop: '12px', textAlign: 'center' } }));
     showModal({ name: 'day', title: 'Day ' + rep.day + ' report', sub: Game.s ? Game.s.mallName : '', color: '#5b4a68', wide: true, body,
