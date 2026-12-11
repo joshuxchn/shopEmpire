@@ -12,7 +12,7 @@ const Game = (function () {
   const SIM = {
     STEP: 1 / 20,                 // longest simulation sub-step (s)
     POP_START: 5,                 // a brand-new mall already has a little buzz
-    POP_RISE: 5, POP_FALL: 9,   // popularity can move at most this much per open day
+    POP_RISE: 4.6, POP_FALL: 9,   // popularity can move at most this much per open day
     OPENING_BOOST: 1.4,           // day-1 curiosity: extra arrivals
     APPEAL_PER_FLOOR: 14,         // decor appeal per floor for full decor marks
     LITTER_FREE: 0.12,            // litter per cell that nobody minds
@@ -1071,6 +1071,10 @@ const Game = (function () {
       if (q) {
         const hint = this.canUpgrade(q) ? 'Upgrade it or build another.' : 'Build another one.';
         if (this._tip('queue', 'The line at ' + ITEMS[q.type].name + ' is too long and people are giving up. ' + hint)) return;
+      }
+      const jam = this.shafts.find(sh => !sh.broken && sh.waiting.length >= ITEMS.elevator.carCap * 2);
+      if (jam) {
+        if (this._tip('elevator', 'The elevator cannot keep up with the crowd. Add stairs or an escalator, or build a second shaft.')) return;
       }
       if (s.money < 0) {
         if (this._tip('money', 'The till is empty. A loan from the Finance panel can tide you over; closing what does not pay helps too.')) return;
