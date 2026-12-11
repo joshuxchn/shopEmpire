@@ -28,7 +28,9 @@ const { Agent, Visitor, Staff } = (function () {
     MOOD_START: 60,
     BUDGET_BASE: 0.9, BUDGET_PER_POP: 0.004,   // cash multiplier: 0.9 at popularity 0, 1.3 at 100
     BLADDER_GO_HOME: 72,         // no restroom and the need is this high: leave at once
-    NO_REPEAT: 30,               // seconds before a visitor returns to the shop they just used
+    PREMIUM_REFUSE: 0.3,         // share of visitors who will not pay premium prices (less at luxury shops)
+  BARGAIN: 0.45, BARGAIN_REACH: 14,   // idle visitors pop into a cheap-priced store within this many seconds' walk
+  NO_REPEAT: 30,               // seconds before a visitor returns to the shop they just used
     DRINK_BLADDER: 26, FOOD_BLADDER: 10,   // a full drink / meal adds this much to the bladder need
     IMPULSE: 0.75, IMPULSE_AT: 36,   // with nothing urgent, chance to treat the strongest need above this
     DONE_LEAVE: 0.6, MAX_STROLLS: 2, // shopping list done: chance to head home at each decision; window-shopping limit
@@ -335,7 +337,7 @@ const { Agent, Visitor, Staff } = (function () {
       this.waitT = 0; this.queuePatience = 0;
       this.stay = 0; this.maxStay = rand(AG.MAX_STAY[0], AG.MAX_STAY[1]) * (0.8 + 0.2 * T.patience);
       this.done = 0; this.strolls = 0; this.atmUses = 0; this.spent = 0;
-      this.skip = {}; this.avoid = {}; this.missed = {};
+      this.skip = {}; this.avoid = {}; this.missed = {}; this.refuse = {}; this.bargains = 0;
       this.ambT = rand(0, 1); this.wd = 0;
       this.stranded = false; this.strandT = 0; this.exitX = 0; this.leaveWhy = '';
       this.loot = 0; this.foiled = false; this.caught = false;
@@ -556,7 +558,11 @@ const { Agent, Visitor, Staff } = (function () {
           if (sc > bestScore) { bestScore = sc; best = r.item; bestKey = d.key; }
         } else if (r.pricey) { pricey = true; d.pricey = true; }
         else if (r.busy) { if (d.need) this.skip[d.key] = Game.time + 12; }   // exists, but we just walked away from it
-        else if (!missed) missed = d;
+        else if (r.refused) {                                                  // "not at that price"
+          if (d.need) this.skip[d.key] = Game.time + 45; else this.dropWish(d.key);
+          this.addMood(-1.5);
+          if (!this.bubble) this.say('cash', 1.8);
+        } else if (!missed) missed = d;
       }
       // the most urgent thing cannot be had here at all: look around, confused
       if (missed && (missed === des[0] || !best)) { this.miss(missed); return this.pause(1.3); }
@@ -575,7 +581,7 @@ const { Agent, Visitor, Staff } = (function () {
 
     // Best item for a desire. { item, score } | { pricey: true } | { busy: true } | {}
     choose(d, costs) {
-      const res = { item: null, score: 0, pricey: false, busy: false };
+      const res = { item: null, score: 0, pricey: false, busy: false, refused: false };
       const list = World.providers[d.key];
       if (!list || !list.length) return res;
       const T = VISITOR_TYPES[this.type] || VISITOR_TYPES.adult;
@@ -586,6 +592,12 @@ const { Agent, Visitor, Staff } = (function () {
         const def = ITEMS[it.type];
         const price = Game.priceOf(it);
         if (price > this.cash) { res.pricey = true; continue; }
+        // premium prices put some people off for good (each visitor makes up their mind once per shop)
+        if (it.policy > 0) {
+          let no = this.refuse[it.id];
+          if (no === undefined) no = this.refuse[it.id] = chance(AG.PREMIUM_REFUSE * (def.tier === 3 ? 0.6 : 1));
+          if (no) { res.refused = true; continue; }
+        }
         const c = costs.to(it.floor, World.itemCX(it));
         if (!isFinite(c)) continue;
         const cap = Game.capOf(it), load = it.inside.length + it.queue.length;
@@ -647,6 +659,11 @@ const { Agent, Visitor, Staff } = (function () {
           if (r.item) return this.head(r.item, bk);
         }
       }
+      // a bargain nearby is hard to walk past
+      if (costs && this.bargains < 2 && chance(AG.BARGAIN)) {
+        const it = this.findBargain(costs);
+        if (it) { this.bargains++; this.wishes.push(ITEMS[it.type].sells); return this.head(it, ITEMS[it.type].sells); }
+      }
       if (!this.wishes.length && (this.strolls >= AG.MAX_STROLLS || (this.done >= 1 && chance(AG.DONE_LEAVE)) || (this.done < 1 && this.strolls >= 1 && chance(0.5)))) {
         return this.leave('done');
       }
@@ -663,6 +680,19 @@ const { Agent, Visitor, Staff } = (function () {
       const tx = clamp(this.x + rand(-200, 200), 24, bw - 24);
       if (this.goTo(f, f === this.floor ? tx : rand(24, bw - 24)) || this.goTo(this.floor, tx)) this.setState('stroll');
       else this.pause(1);
+    }
+
+    // A cheap-priced store close by that sells something not on the list.
+    findBargain(costs) {
+      let best = null, bc = AG.BARGAIN_REACH;
+      for (const it of Game.s.items) {
+        const d = ITEMS[it.type];
+        if (it.policy >= 0 || !d.sells || it.broken || it._dead || this.avoid[it.id] > Game.time) continue;
+        if (Game.priceOf(it) > this.cash * 0.6 || it.inside.length + it.queue.length >= Game.capOf(it)) continue;
+        const c = costs.to(it.floor, World.itemCX(it));
+        if (c < bc) { bc = c; best = it; }
+      }
+      return best;
     }
 
     head(item, key) {
