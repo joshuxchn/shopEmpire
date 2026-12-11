@@ -816,11 +816,16 @@ function campaign() {
     printRows(r.rows);
     const s = r.state, st = r.stats, G = env.Game;
     console.log('  stats ' + JSON.stringify(st));
-    if (st.left) console.log('  per visitor: stay ' + (st.staySum / st.left).toFixed(0) + ' s, spend $' + (st.spendSum / st.left).toFixed(1) + ', ' + (st.doneSum / st.left).toFixed(1) + ' services');
+    if (st.left) console.log('  per visitor: stay ' + (st.staySum / st.left).toFixed(0) + ' s, spend $' + (st.spendSum / st.left).toFixed(1) + ', ' + (st.doneSum / st.left).toFixed(1) + ' services, ' +
+      (100 * st.zeroSpend / st.left).toFixed(0) + '% spent nothing; why they left: ' + JSON.stringify(st.why));
     const byType = {};
     for (const it of s.items) { const b = byType[it.type] || (byType[it.type] = { n: 0, served: 0, income: 0, lvl: 0 }); b.n++; b.served += it.servedTotal; b.income += it.incomeTotal; b.lvl = Math.max(b.lvl, it.level); }
     console.log('  items: ' + Object.keys(byType).filter(t => byType[t].served).sort((a, b) => byType[b].income - byType[a].income)
       .map(t => t + (byType[t].n > 1 ? 'x' + byType[t].n : '') + ' L' + byType[t].lvl + ' ' + byType[t].served + '/$' + byType[t].income).join(', '));
+    const perFloor = [];
+    for (let f = 0; f < s.floors; f++) perFloor.push({ n: 0, served: 0, income: 0 });
+    for (const it of s.items) { const b = perFloor[it.floor]; if (env.isBusiness(it.type)) b.n++; b.served += it.servedTotal; b.income += it.incomeTotal; }
+    console.log('  floors: ' + perFloor.map((b, f) => 'F' + f + ' ' + b.n + ' shops ' + b.served + '/$' + b.income).join(' | '));
     console.log('  events: toasts ' + r.events.toast + ', tips ' + JSON.stringify(r.events.tips) + ', day events ' + r.events.event +
       ', sfx ' + JSON.stringify(r.events.sfx));
     console.log('  completed: ' + (s.completed ? 'day ' + (r.events.levelComplete && r.events.levelComplete.day) + ', ' + s.stars + ' star(s)' : 'no') +
@@ -832,6 +837,7 @@ function campaign() {
     ok(r.rows.length >= days, 'all ' + days + ' days were played (' + r.rows.length + ')');
     ok(!s.bankrupt, 'the bot did not go bankrupt');
     ok(st.served > st.left * 1.5, 'visitors get served (' + st.served + ' services for ' + st.left + ' visitors)');
+    ok(st.zeroSpend < st.left * 0.2, 'few visitors leave without buying anything (' + (100 * st.zeroSpend / st.left).toFixed(0) + '%)');
     const first = r.rows[0], last = r.rows[r.rows.length - 1];
     ok(Number(last.pop) > Number(first.pop) + 10, 'popularity rises (' + first.pop + ' -> ' + last.pop + ')');
     ok(last.income > first.income * 1.5, 'daily income grows (' + first.income + ' -> ' + last.income + ')');

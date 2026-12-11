@@ -3,6 +3,17 @@
 // agents.js — everybody who walks around: visitors and staff.
 // No DOM access (runs under Node). Needs World (world.js) and
 // Game (sim.js, referenced lazily at run time).
+//
+// Every agent carries the render fields from SPEC.md 6.1:
+//   id, kind ('visitor' | 'staff'), type, look, name, floor, x, y, dir (+1 / -1), moving, phase, scale,
+//   hidden, depth (0 corridor / 1 inside a shop), sit, action, bubble (null | { icon, t }), mood, bags,
+//   carry, riding (null | 'esc' | 'elev'), fleeing
+//   visitors: cash, wishes [], needs {}, thief, vip      staff: level, assign, task (a short phrase)
+// Handy extras: visitor.state ('arrive' | 'think' | 'go' | 'queue' | 'enter' | 'serve' | 'stroll' |
+//   'leave' | 'caught' | 'tourGo' | 'tourLook'), visitor.target (the Item they are heading to / using),
+//   visitor.want (the need / wish key behind it), visitor.spent, staff.mode, agent.gone.
+// While somebody climbs stairs or rides an escalator, `floor` stays the floor they left until they
+// arrive; `y` is always the real height of their feet. `phase` advances ~0.21 rad per px walked.
 // ============================================================
 
 // Only `Agent`, `Visitor` and `Staff` become globals; everything else stays private to this file.
@@ -954,6 +965,7 @@ const { Agent, Visitor, Staff } = (function () {
         const st = Game.stats;
         st.why[this.leaveWhy || 'gone'] = (st.why[this.leaveWhy || 'gone'] || 0) + 1;
         st.staySum += this.stay; st.spendSum += this.spent; st.doneSum += this.done;
+        if (!this.spent) st.zeroSpend++;
       }
       Game.visitorLeft(this);
     }

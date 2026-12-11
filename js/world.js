@@ -3,6 +3,18 @@
 // world.js — the building: grid, placement rules, connectors,
 // pathfinding and elevator cars. No DOM access (runs under Node).
 // Reads Game.s / Game.shafts lazily, so it can load before sim.js.
+//
+// Everything in SPEC.md section 6.2 is here under the same name. Extras:
+//   World.minX(f) / maxX(f) / clampX(f, x)   walkable x range of a floor (the ground floor includes the street)
+//   World.queueX(item, i)                    where the i-th person in line stands
+//   World.doorX(shaft)                       world x of a shaft's door centre (shaft.x is its left edge)
+//   World.appealNear(floor, x, r) / floorAppeal(floor) / binNear(floor, x)
+//   World.costsFrom(floor, x).to(floor2, x2) travel time in seconds (Infinity = unreachable)
+//   World.path(..., opts)                    opts: { noElev, stairsMult }; the array also carries .cost (seconds)
+//   World.conns                              stairs + escalators with world coords of both landings
+//   World.invalidate()                       call after flipping an item's `broken` flag by hand
+// Shafts (Game.shafts) keep their car object across rebuilds; car.state is one of
+// 'idle' | 'moving' | 'opening' | 'open' | 'closing', car.doors goes 0 (shut) .. 1 (open).
 // ============================================================
 
 // Only `World` becomes a global; everything else stays private to this file.

@@ -4,6 +4,30 @@
 // events, objectives, staff, save/load and every player action.
 // No DOM access (runs under Node); localStorage only behind
 // typeof checks and try/catch.
+//
+// Everything in SPEC.md section 6.6 is here under the same name.
+// A few extras that the UI / renderer may find handy:
+//   Game.time                 sim seconds since this game was started / loaded
+//   Game.missing              today's unmet desires so far: { needOrWishKey: count }
+//   Game.thieves              visitors currently fleeing with loot
+//   Game.canUpgrade(item)     false for decor / transport and at the top level (upgradeCost is 0 then)
+//   Game.popBreakdown()       { target, score, cap, mood, moodPart, variety, decor, quality, litter, broken, complaints, buzz }
+//   Game.popTarget()          the number popularity is drifting towards
+//   Game.arrivalRate()        visitors per game hour right now
+//   Game.avgMood()            average mood of recent leavers
+//   Game.lastSave()           level key of the most recent save (or null) for a "Continue" button
+//   Game.levelDef()           the LEVELS / SANDBOX entry of the running game
+//   Game.eventDef()           today's EVENTS entry ({} when there is none)
+//   Game.on(fn)               returns a function that removes the listener again
+// Action results carry a little more than { ok, reason }: build -> item, demolish -> refund, hire -> staff.
+//
+// Notes for whoever draws this:
+//   * 'change' is emitted for player actions and discrete state changes (unlocks, breakdowns, day end,
+//     opening / closing ...), NOT for every sale: poll money, popularity, clock and visitor counts per frame.
+//   * In demo mode only 'change' is ever emitted (no toasts, tips, reports or sounds).
+//   * fx: { kind, x, y, text, color, t, life } in world px; floating kinds (money, text, heart, star, smoke)
+//     already drift upwards a little while they age.
+//   * bubble.t on agents counts DOWN in seconds; the sim clears the bubble at 0.
 // ============================================================
 
 // Only `Game` becomes a global; everything else stays private to this file.
@@ -14,6 +38,7 @@ const Game = (function () {
     POP_START: 5,                 // a brand-new mall already has a little buzz
     POP_RISE: 4.6, POP_FALL: 9,   // popularity can move at most this much per open day
     OPENING_BOOST: 1.4,           // day-1 curiosity: extra arrivals
+  LAST_ENTRY: 20,               // nobody arrives in the last game minutes before closing
     APPEAL_PER_FLOOR: 14,         // decor appeal per floor for full decor marks
     LITTER_FREE: 0.12,            // litter per cell that nobody minds
     LITTER_PEN: 18, LITTER_PEN_MAX: 30,   // popularity lost per (litter per cell), and the most litter can cost
@@ -112,9 +137,9 @@ const Game = (function () {
       this.time = 0;
       this.stats = { served: 0, left: 0, spawned: 0, turnedAway: 0, elevRides: 0, escRides: 0, stairRides: 0,
         watchdog: 0, emergency: 0, nan: 0, deterred: 0, queueQuits: 0, thefts: 0, breakdowns: 0,
-        staySum: 0, spendSum: 0, doneSum: 0, why: {} };
+        staySum: 0, spendSum: 0, doneSum: 0, zeroSpend: 0, why: {} };
       this._arrAcc = 0; this._busQueue = 0; this._busNeed = randInt(3, 6); this._busWait = 0;
-      this._secT = 0; this._tipT = 2; this._objT = 0; this._popTarget = null; this._popT = 0;
+      this._secT = 0; this._tipT = 2; this._objT = 0; this._popTarget = null;
       this._broken = []; this._crowd = []; this._undercover = 0; this._lastPopInt = -1;
       this._mascots = []; this._guards = []; this._outLeaving = 0; this._outArriving = 0;
     },
@@ -316,6 +341,7 @@ const Game = (function () {
         return true;
       } catch (e) {
         if (typeof console !== 'undefined') console.error(e);
+        try { this.startDemo(); } catch (e2) { this.s = null; }     // never leave a half-loaded game behind
         return false;
       }
     },
@@ -486,7 +512,7 @@ const Game = (function () {
       const s = this.s;
       let curve;
       if (s.demo) { const c = dayCurve(s.minute / 60); curve = c > 0 ? Math.max(c, 0.8) : SIM.DEMO_NIGHT; }
-      else curve = dayCurve(s.minute / 60);
+      else curve = s.minute >= TUNE.CLOSE_H * 60 - SIM.LAST_ENTRY ? 0 : dayCurve(s.minute / 60);
       const ev = this.eventDef();
       let r = (TUNE.ARR_BASE + s.popularity * TUNE.ARR_PER_POP) * curve * (1 + this.adBoost()) * (ev.arrivals || 1);
       if (s.day === 1 && !s.demo && !s.sandbox) r *= SIM.OPENING_BOOST;
@@ -596,6 +622,7 @@ const Game = (function () {
         item.incomeToday += price; item.incomeTotal += price;
         this.earn(price);
         this.addFx('money', v.x, v.y - 52 * v.scale, '+$' + price, COL_GAIN);
+        if (price >= 25) this.addFx('coin', v.x, v.y - 38 * v.scale);
         this.emit('sfx', 'coin');
       }
     },
@@ -779,7 +806,7 @@ const Game = (function () {
       };
       scan('item', ITEMS); scan('staff', STAFF); scan('ad', ADS);
       if (announce && fresh.length) {
-        this.toast('Unlocked: ' + fresh.join(', '), 'good');
+        this.toast('New in the catalogue: ' + fresh.join(', '), 'good');
         this.emit('change');
       }
     },
@@ -996,6 +1023,7 @@ const Game = (function () {
       this._refreshBroken();
       const x = World.itemCX(item), y = World.floorY(item.floor) - 60;
       this.addFx('spark', x, y); this.addFx('smoke', x, y - 10, '', '', 1.6);
+      this.addFx('text', x, y - 24, 'Out of order', COL_LOSS, 1.8);
       this.toast(ITEMS[item.type].name + ' has broken down!', 'bad');
       this.emit('sfx', 'alert');
       this.emit('change');
@@ -1005,6 +1033,7 @@ const Game = (function () {
       item.broken = false;
       this._refreshBroken();
       this.addFx('star', World.itemCX(item), World.floorY(item.floor) - 70);
+      this.addFx('text', World.itemCX(item), World.floorY(item.floor) - 54, 'Fixed!', COL_GAIN, 1.5);
       if (staff) this.toast(staff.name + ' fixed the ' + ITEMS[item.type].name + '.', 'good');
       this.emit('sfx', 'repair');
       this.emit('change');
@@ -1150,6 +1179,7 @@ const Game = (function () {
       item.level++;
       this._popTarget = null;
       this.addFx('star', World.itemCX(item), World.floorY(item.floor) - 80);
+      this.addFx('text', World.itemCX(item), World.floorY(item.floor) - 62, 'Level ' + item.level, COL_GAIN, 1.6);
       this.emit('sfx', 'upgrade');
       this.emit('change');
       return { ok: true, reason: '' };
@@ -1244,7 +1274,7 @@ const Game = (function () {
       s.money -= cost; s.today.spent += cost;
       rec.level++;
       const a = this.staff.find(x => x.id === rec.id);
-      if (a) this.addFx('star', a.x, a.y - 56);
+      if (a) { this.addFx('star', a.x, a.y - 56); this.addFx('text', a.x, a.y - 66, 'Level ' + rec.level, COL_GAIN, 1.6); }
       this.emit('sfx', 'upgrade');
       this.emit('change');
       return { ok: true, reason: '' };
@@ -1322,6 +1352,7 @@ const Game = (function () {
       const i = this.thieves.indexOf(visitor);
       if (i >= 0) this.thieves.splice(i, 1);
       this.addFx('star', visitor.x, visitor.y - 50);
+      this.addFx('coin', visitor.x, visitor.y - 40);
       this.addFx('money', visitor.x, visitor.y - 64, '+$' + (loot + 50), COL_GAIN);
       visitor.getCaught();
       this.toast((guard ? guard.name + ' caught the thief! ' : 'Thief caught! ') + fmtMoney(loot) + ' recovered plus a $50 reward.', 'good');
