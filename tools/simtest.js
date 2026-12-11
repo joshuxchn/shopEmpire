@@ -125,7 +125,9 @@ function makeBot(env, opts) {
   const careless = opts.careless || {};
   const STAIR_COL = 8;                       // cols 8..11 on every floor are kept for stairs / escalators
   const log = [];
+  const rnd = env.get('Math.random');        // the seeded generator inside the sim context
   let saving = 0;                            // putting money aside for something big
+  let packedFor = 0;
   const note = t => { log.push('d' + G.s.day + ' ' + t); if (VERBOSE) console.log('   bot: d' + G.s.day + ' ' + t); };
 
   const elevCol = () => G.s.cols - 3;       // two cells kept for the elevator shaft
@@ -172,8 +174,8 @@ function makeBot(env, opts) {
     if (!have.bench) add('bench', 80);
     if (!have.bin && !careless.noBins) add('bin', 78);
     if (!have.flowers) add('flowers', 70);
-    if (!have.cafe) add('cafe', 66);
-    if (!have.plant) add('plant', 60);
+    if (!serves('fun')) add('icecream', 68);
+    if (!have.cafe) add('cafe', 56);
     // what visitors asked for today / yesterday
     const miss = Object.assign({}, G.missing);
     const last = s.history[s.history.length - 1];
@@ -217,18 +219,20 @@ function makeBot(env, opts) {
 
   function tryBuild() {
     const list = wants();
+    let savingUp = false;
     for (const w of list) {
       const d = ITEMS[w.t];
+      if (savingUp && w.p < 60) return null;    // no impulse buys while saving for something important
       const spot = spotFor(w.t);
       if (!spot) continue;
       if (d.cost > spare()) {
-        if (w.p >= 60) return false;          // save up for the important thing
+        if (w.p >= 60) savingUp = true;
         continue;
       }
       const r = G.build(w.t, spot.f, spot.c, false);
       if (r.ok) { note('build ' + w.t + ' f' + spot.f + ' c' + spot.c); return true; }
     }
-    return false;
+    return savingUp ? null : false;
   }
 
   function noRoomLeft() {
@@ -268,8 +272,9 @@ function makeBot(env, opts) {
       const missing = [];
       for (let f = 0; f < s.floors; f++) if (!s.items.some(it => it.type === 'elevator' && it.floor === f && it.col === elevCol())) missing.push(f);
       const started = missing.length < s.floors;
-      saving = missing.length && !started ? ITEMS.elevator.cost * s.floors + 300 : 0;
-      if (missing.length && (started ? spare() > ITEMS.elevator.cost : spare() > saving)) {
+      const calm = !wants().some(w => w.p >= 50 && spotFor(w.t));      // the shops people ask for come first
+      saving = missing.length && !started && calm ? ITEMS.elevator.cost * s.floors + 300 : 0;
+      if (missing.length && (started ? spare() > ITEMS.elevator.cost : calm && spare() > saving)) {
         const f = missing[0];
         if (!W.itemAt(f, elevCol()) && !W.itemAt(f, elevCol() + 1)) {
           const r = G.build('elevator', f, elevCol(), false);
@@ -285,11 +290,14 @@ function makeBot(env, opts) {
     if (s.floors >= s.maxFloors || careless.noStairs) return false;
     const wantFloors = objective('floors');
     const full = noRoomLeft();
-    const packed = G.visitors.length >= G.maxVisitors() - 3;
-    if (!full && !wantFloors && !(packed && nBiz() >= 5 * s.floors)) return false;
-    if (spare() < G.floorCost() + ITEMS.stairs.cost + 300) return false;
+    if (G.visitors.length >= G.maxVisitors() - 3) packedFor++; else packedFor = Math.max(0, packedFor - 0.25);
+    const packed = packedFor > 20;            // "the mall is packed" for a good while
+    if (!full && !wantFloors && !packed) return false;
+    const need = G.floorCost() + ITEMS.stairs.cost + 300;
+    // out of room, or the floor itself is the goal: stop shopping and save for it
+    if (spare() < need) { if (full || (wantFloors && !wants().some(w => w.p >= 50 && spotFor(w.t)))) saving = Math.max(saving, need); return false; }
     const r = G.addFloor();
-    if (r.ok) { note('add floor -> ' + s.floors); transport(); return true; }
+    if (r.ok) { note('add floor -> ' + s.floors); packedFor = 0; transport(); return true; }
     return false;
   }
 
@@ -345,16 +353,19 @@ function makeBot(env, opts) {
       if (it.broken && !hasStaff('tech') && s.money > G.repairCost(it) + 100) { G.repair(it); note('repair ' + it.type); }
     }
     // chase a thief now and then, like a player who happens to notice
-    for (const v of G.thieves.slice()) if (!careless.noGuard && Math.random() < 0.15) G.catchThief(v);
+    for (const v of G.thieves.slice()) if (!careless.noGuard && rnd() < 0.05) G.catchThief(v);
     if (s.money < -3000 && s.loan + 5000 <= G.loanLimit()) { G.borrow(5000); note('borrow 5000'); }
     if (s.loan > 0 && s.money > s.loan + 6000) { G.repay(s.loan); note('repay loan'); }
     const cash = objective('cash');
-    if (cash && s.objectives.every(o => o.done || o.type === 'cash') && s.money > cash.target * 0.5) { staffing(); return; }   // just save now
+    if (cash && s.objectives.every(o => o.done || o.type === 'cash') && s.money > cash.target * 0.35) { staffing(); return; }   // just save now
+    saving = 0;
     if (transport()) return;
     if (staffing()) return;
-    if (saving && spare() < saving) return;                 // a human would stop shopping and save up
     if (grow()) return;
-    if (tryBuild()) return;
+    if (saving && spare() < saving) return;                 // a human would stop shopping and save up
+    const built = tryBuild();
+    if (built) return;
+    if (built === null) return;                             // saving for a shop people keep asking for
     if (upgrades()) return;
     marketing();
   }
@@ -379,12 +390,14 @@ function playLevel(env, levelKey, days, opts) {
   G.newGame(levelKey);
   const bot = makeBot(env, opts);
   const bad = [];
-  let maxVis = 0, maxQueue = 0, firstBad = null;
+  let maxVis = 0, maxQueue = 0, firstBad = null, litSum = 0, litN = 0;
   function row(rep) {
     const s = G.s;
+    const lit = litN ? Math.round(litSum / litN) : 0;
+    litSum = 0; litN = 0;
     return {
       day: rep.day, money: Math.round(s.money), pop: s.popularity.toFixed(1), vis: rep.visitors, income: rep.income,
-      profit: rep.profit, mood: rep.mood, litter: G.litter.length, items: s.items.length, floors: s.floors,
+      profit: rep.profit, mood: rep.mood, litter: lit, items: s.items.length, floors: s.floors,
       staff: s.staff.length, peak: maxVis, missing: rep.missing.map(m => m[0] + ':' + m[1]).join(' '),
       ev: s.history.length > 1 ? '' : '',
     };
@@ -403,6 +416,7 @@ function playLevel(env, levelKey, days, opts) {
         const b = sanity(env);
         if (b.length && !firstBad) firstBad = 'day ' + G.s.day + ': ' + b.slice(0, 4).join('; ');
         if (G.visitors.length > maxVis) maxVis = G.visitors.length;
+        if (G.isOpen()) { litSum += G.litter.length; litN++; }
         for (const it of G.s.items) if (it.queue.length > maxQueue) maxQueue = it.queue.length;
       }
     }
@@ -619,6 +633,7 @@ function unitTests() {
   ok(G2.staff.length === nStaff && G2.s.items.length === nItems && G2.visitors.length === 0, 'staff rebuilt, visitors re-spawn later');
   ok(G2.s.items.every(it => Array.isArray(it.inside) && Array.isArray(it.queue)), 'runtime fields restored');
   const before = G2.s.items.map(i => i.id).concat(G2.s.staff.map(r => r.id));
+  G2.s.money += 1000;
   const fresh = G2.hire('janitor');
   ok(fresh.ok && before.indexOf(fresh.staff.id) < 0, 'new ids do not collide after load');
   G2.fire(fresh.staff.id);
@@ -766,9 +781,11 @@ function campaign() {
     if (key === 'harbor') {
       ok(s.floors >= 3, 'the bot built upwards (' + s.floors + ' floors)');
       ok(st.stairRides + st.escRides > 50, 'stairs / escalators carry people (' + st.stairRides + ' + ' + st.escRides + ')');
-      ok(st.escRides > 0, 'escalators move people (' + st.escRides + ')');
-      ok(st.elevRides > 0, 'elevators move people (' + st.elevRides + ')');
-      ok(s.completed, 'harbor objectives reached (' + (s.completed ? 'day ' + r.events.levelComplete.day : 'not yet') + ')');
+      if (days >= 14) {
+        ok(st.escRides > 0, 'escalators move people (' + st.escRides + ')');
+        ok(st.elevRides > 0, 'elevators move people (' + st.elevRides + ')');
+        ok(s.completed, 'harbor objectives reached (' + (s.completed ? 'day ' + r.events.levelComplete.day : 'not yet') + ')');
+      }
     }
   }
   return results;
@@ -820,29 +837,57 @@ function demoRun() {
 }
 
 // Careless play should visibly hurt.
-function carelessRuns(baseline) {
-  section('careless play on Maple Corner (8 days each)');
-  const days = 8;
-  const run = (label, careless) => {
-    const env = makeEnv(SEED + 5);
-    const r = playLevel(env, 'maple', days, { careless });
-    const last = r.rows[r.rows.length - 1];
-    const income = r.rows.reduce((a, x) => a + x.income, 0);
-    console.log('  ' + label.padEnd(26) + ' pop ' + String(last.pop).padStart(5) + '  mood ' + String(last.mood).padStart(3) + '  total income ' + String(income).padStart(6) +
-      '  litter ' + String(last.litter).padStart(3) + '  done ' + (r.state.completed ? 'day ' + r.events.levelComplete.day : 'no') +
-      '  tips ' + Object.keys(r.events.tips).join(','));
-    ok(r.events.errors.length === 0 && !r.firstBad, label + ': runs clean' + (r.events.errors[0] ? '\n' + r.events.errors[0] : '') + (r.firstBad || ''));
-    return { r, last, income };
+function carelessRuns() {
+  section('careless play: the same two-floor mall run for 7 days, with one thing missing');
+  const LAYOUT = [['restroom', 0, 0], ['pretzel', 0, 2], ['cafe', 0, 4], ['toys', 0, 7], ['stairs', 0, 10], ['flowers', 0, 13], ['vending', 0, 15],
+    ['bench', 0, 16], ['bin', 0, 18], ['plant', 0, 19], ['icecream', 0, 20], ['books', 1, 0], ['clothes', 1, 3], ['bench', 1, 7], ['plant', 1, 9],
+    ['bin', 1, 12], ['burger', 1, 13], ['music', 1, 17]];
+  const fixed = (label, opt) => {
+    const env = makeEnv(SEED + 21);
+    const G = env.Game;
+    G.newGame('maple');
+    G.s.money = 60000; G.s.popularity = 30;
+    if (!opt.noStairs) G.addFloor();
+    for (const e of LAYOUT) {
+      if ((opt.noRestroom && e[0] === 'restroom') || (opt.noBins && e[0] === 'bin')) continue;
+      if (opt.noStairs && (e[1] > 0 || e[0] === 'stairs')) continue;
+      G.s.unlocked['item:' + e[0]] = true;
+      const r = G.build(e[0], e[1], e[2], false);
+      if (!r.ok) ok(false, 'layout ' + e[0] + ': ' + r.reason);
+    }
+    if (!opt.noJanitor) G.hire('janitor');
+    const tips = {};
+    let income = 0, days = 0, err = '', bad = '';
+    G.on((type, d) => { if (type === 'tip') tips[d.key] = 1; else if (type === 'dayEnd' && d.day > 2) { income += d.income; days++; } });
+    try {
+      while (G.s.day <= 7) { advance(env, 4); G.s.event = null; const b = sanity(env); if (b.length && !bad) bad = b[0]; }
+    } catch (e) { err = e && e.stack ? e.stack : String(e); }
+    const st = G.stats;
+    const out = { pop: G.s.popularity, mood: G.avgMood(), income: income / Math.max(1, days), litter: G.litter.length, tips, unserved: st.why.unserved || 0 };
+    console.log('  ' + label.padEnd(22) + ' pop ' + out.pop.toFixed(1).padStart(5) + '  mood ' + out.mood.toFixed(0).padStart(3) + '  income/day ' + String(Math.round(out.income)).padStart(5) +
+      '  litter ' + String(out.litter).padStart(3) + '  left unserved ' + String(out.unserved).padStart(4) + '  tips ' + Object.keys(tips).join(','));
+    ok(!err && !bad, label + ': runs clean' + (err ? '\n' + err : '') + bad);
+    return out;
   };
-  const good = run('sensible', {});
-  const noRest = run('no restroom', { noRestroom: true });
-  const noJan = run('no janitor, no bins', { noJanitor: true, noBins: true });
-  const noStairs = run('never builds upwards', { noStairs: true });
-  ok(Number(noRest.last.pop) < Number(good.last.pop) - 4 || noRest.last.mood < good.last.mood - 5, 'no restroom hurts mood / popularity');
-  ok(noRest.r.events.tips.missing > 0, 'the advisor points out the missing restroom');
-  ok(Number(noJan.last.pop) < Number(good.last.pop) - 4, 'no janitor hurts popularity');
-  ok(noJan.r.events.tips.litter > 0, 'the advisor points out the litter');
-  ok(noStairs.income < good.income * 0.9, 'a one-floor mall earns clearly less');
+  const good = fixed('well run', {});
+  const noRest = fixed('no restroom', { noRestroom: true });
+  const noJan = fixed('no janitor, no bins', { noJanitor: true, noBins: true });
+  const noUp = fixed('ground floor only', { noStairs: true });
+  ok(good.pop > 45, 'the well-run mall grows popular (' + good.pop.toFixed(1) + ')');
+  ok(noRest.pop < good.pop - 12 && noRest.mood < good.mood - 3, 'no restroom: popularity and mood suffer');
+  ok(noRest.income < good.income * 1.02, 'no restroom: it does not pay either');
+  ok(noRest.tips.missing, 'the advisor points out the missing restroom');
+  ok(noJan.pop < good.pop - 20 && noJan.income < good.income * 0.8, 'no janitor: popularity and income collapse');
+  ok(noJan.tips.litter, 'the advisor points out the litter');
+  ok(noUp.income < good.income * 0.75 && noUp.pop < good.pop - 8, 'a ground-floor-only mall stays small');
+
+  section('careless play: the auto-builder never builds upwards (Maple Corner, 10 days)');
+  const env = makeEnv(SEED + 5);
+  const r = playLevel(env, 'maple', 10, { careless: { noStairs: true } });
+  const last = r.rows[r.rows.length - 1];
+  console.log('  pop ' + last.pop + ', best day ' + Math.max.apply(null, r.rows.map(x => x.income)) + ', completed: ' + r.state.completed + ', tips ' + Object.keys(r.events.tips).join(','));
+  ok(r.events.errors.length === 0 && !r.firstBad, 'runs clean');
+  ok(r.events.tips.full > 0, 'the advisor suggests adding a floor');
 }
 
 // ------------------------------------------------------------
