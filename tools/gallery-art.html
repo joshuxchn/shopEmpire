@@ -97,12 +97,12 @@ const ALL = ['kid', 'teen', 'adult', 'senior', 'biz', 'tourist', 'janitor', 'gua
       c.strokeStyle = 'rgba(59,47,69,0.18)'; c.lineWidth = 1; c.setLineDash([4, 4]);
       c.beginPath(); c.moveTo(0, y - 44 * z + 0.5); c.lineTo(w, y - 44 * z + 0.5); c.moveTo(0, y - 32 * z + 0.5); c.lineTo(w, y - 32 * z + 0.5); c.stroke(); c.setLineDash([]);
       floorLine(c, 0, w, y);
-      const per = z === 1 ? 4 : 2, step = z === 1 ? 23 : 46;
       ALL.forEach((k, i) => {
-        const x0 = 14 + i * (W - 20) / ALL.length;
+        const x0 = 14 + i * (W - 20) / ALL.length, m = k === 'mascot';
+        const per = z === 1 ? (m ? 3 : 4) : (m ? 1 : 2), step = z === 1 ? (m ? 31 : 23) : 46;
         for (let j = 0; j < per; j++) {
           const pose = ri === 1 ? { moving: true, phase: j * 1.7 + i, t: j, bags: j % 3 } : { t: j * 1.3 + i };
-          drawP(c, fresh(k), pose, x0 + 12 + j * step * (k === 'mascot' ? 1.35 : 1), y, z, ri === 1 && j % 2 === 1);
+          drawP(c, fresh(k), pose, x0 + (m ? 18 : 12) + j * step + (m && z === 2 ? 24 : 0), y, z, ri === 1 && j % 2 === 1);
         }
         if (ri === 0) label(c, k, x0 + 44, 24, 11, '#3b2f45');
       });
@@ -157,7 +157,7 @@ function kindSheet(kind) {
 ALL.forEach(kindSheet);
 
 // ---------------------------------------------------------------- bubbles
-section('bubbles', 'Thought bubbles — tail tip at the marked point; alpha 1 / 0.6 / 0.3; over heads at zoom 1 and 2', 1180, 230, (c, w) => {
+section('bubbles', 'Thought bubbles — tail tip at the marked point; alpha 1 / 0.6 / 0.3; over heads at zoom 1 and 2', 1180, 300, (c, w) => {
   const names = ['hunger', 'thirst', 'bladder', 'fun', 'energy', 'book', 'toy', 'clothes', 'shoes', 'music', 'flowers', 'gadget', 'jewel', 'sport', 'grocery', 'beauty', 'question', 'angry', 'happy', 'sad', 'zzz', 'heart', 'alert', 'coin'];
   names.forEach((n, i) => {
     const x = 26 + i * 47, y = 60;
@@ -165,18 +165,18 @@ section('bubbles', 'Thought bubbles — tail tip at the marked point; alpha 1 / 
     c.fillStyle = '#e84855'; c.fillRect(x - 1, y - 1, 2, 2);
     label(c, n, x, y + 10, 8);
   });
-  floorLine(c, 0, w, 200);
-  [1, 0.6, 0.3].forEach((a, i) => { const k = fresh('adult'); drawP(c, k, { mood: 30 }, 40 + i * 60, 200, 1); Art.bubble(c, 40 + i * 60, 200 - 47, ['bladder', 'hunger', 'question'][i], a); label(c, 'α ' + a, 40 + i * 60, 212, 8); });
-  const kid = fresh('kid'); drawP(c, kid, {}, 230, 200, 1); Art.bubble(c, 230, 200 - 35, 'toy', 1);
-  const sen = fresh('senior'); drawP(c, sen, { sit: true }, 290, 200, 1); Art.bubble(c, 290, 200 - 40, 'zzz', 1);
-  c.save(); c.translate(420, 200); c.scale(2, 2); Art.person(c, fresh('teen'), { mood: 80 }); Art.bubble(c, 0, -43, 'music', 1); c.restore();
-  c.save(); c.translate(520, 200); c.scale(2, 2); Art.person(c, fresh('biz'), { mood: 20 }); Art.bubble(c, 0, -47, 'thirst', 1); c.restore();
-  c.save(); c.translate(620, 200); c.scale(2, 2); Art.person(c, fresh('tourist'), { mood: 60 }); Art.bubble(c, 0, -50, 'jewel', 0.6); c.restore();
+  const FY = 270; floorLine(c, 0, w, FY);
+  [1, 0.6, 0.3].forEach((a, i) => { const k = fresh('adult'); drawP(c, k, { mood: 30 }, 40 + i * 60, FY, 1); Art.bubble(c, 40 + i * 60, FY - 47, ['bladder', 'hunger', 'question'][i], a); label(c, 'α ' + a, 40 + i * 60, FY + 12, 8); });
+  const kid = fresh('kid'); drawP(c, kid, {}, 230, FY, 1); Art.bubble(c, 230, FY - 35, 'toy', 1);
+  const sen = fresh('senior'); drawP(c, sen, { sit: true }, 290, FY, 1); Art.bubble(c, 290, FY - 40, 'zzz', 1);
+  c.save(); c.translate(420, FY); c.scale(2, 2); Art.person(c, fresh('teen'), { mood: 80 }); Art.bubble(c, 0, -43, 'music', 1); c.restore();
+  c.save(); c.translate(520, FY); c.scale(2, 2); Art.person(c, fresh('biz'), { mood: 20 }); Art.bubble(c, 0, -47, 'thirst', 1); c.restore();
+  c.save(); c.translate(620, FY); c.scale(2, 2); Art.person(c, fresh('tourist'), { mood: 60 }); Art.bubble(c, 0, -50, 'jewel', 0.6); c.restore();
   // on a dark shop wall
-  c.fillStyle = '#311847'; c.fillRect(700, 96, 200, 104);
-  drawP(c, fresh('teen'), {}, 740, 200, 1); Art.bubble(c, 740, 160, 'fun', 1);
-  drawP(c, fresh('adult'), {}, 800, 200, 1); Art.bubble(c, 800, 153, 'shoes', 1);
-  drawP(c, fresh('kid'), {}, 860, 200, 1); Art.bubble(c, 860, 165, 'question', 1);
+  c.fillStyle = '#311847'; c.fillRect(700, FY - 104, 200, 104);
+  drawP(c, fresh('teen'), {}, 740, FY, 1); Art.bubble(c, 740, FY - 40, 'fun', 1);
+  drawP(c, fresh('adult'), {}, 800, FY, 1); Art.bubble(c, 800, FY - 47, 'shoes', 1);
+  drawP(c, fresh('kid'), {}, 860, FY, 1); Art.bubble(c, 860, FY - 35, 'question', 1);
 });
 
 // ---------------------------------------------------------------- litter
@@ -201,7 +201,7 @@ section('cars', 'Cars — one of each type at zoom 2, then 6 fully random at zoo
   });
   c.save(); c.translate(700, 200); c.scale(2, 2); Art.person(c, fresh('adult'), {}); c.restore();
   c.save(); c.translate(760, 200); c.scale(2 * 0.72, 2 * 0.72); Art.person(c, fresh('kid'), {}); c.restore();
-  c.strokeStyle = 'rgba(59,47,69,0.3)'; c.beginPath(); c.moveTo(105 - 84, 108.5); c.lineTo(105 + 84, 108.5); c.stroke(); label(c, '84 px', 105, 116, 8);
+  c.strokeStyle = 'rgba(59,47,69,0.3)'; c.beginPath(); c.moveTo(105 - 84, 108.5); c.lineTo(105 + 84, 108.5); c.stroke(); label(c, '84 px', 40, 116, 8);
   RANDCARS.forEach((l, i) => {
     c.save(); c.translate(70 + i * 110, 290); if (i % 2) c.scale(-1, 1); Art.car(c, l, i); c.restore();
   });
@@ -238,7 +238,7 @@ section('bus', 'Bus — door closed / open at zoom 2, zoom 1 with people, door h
       const sp = 46 * (VISITOR_TYPES[a.kind] ? VISITOR_TYPES[a.kind].speed : 1);
       const span = W + 80, x = ((i * 97 + t * sp) % span) - 40;
       const sc = kscale(a.kind);
-      const phase = (t * sp) / sc * Art.STRIDE;
+      const phase = t * sp * Art.STRIDE;        // what agents.js does: 0.21 rad per world px
       c.save(); c.translate(x, 110); c.scale(2 * sc, 2 * sc);
       Art.person(c, a.look, { moving: true, phase, t, bags: i % 4, mood: 30 + i * 6, carry: a.kind === 'janitor' ? 'broom' : a.kind === 'tech' ? 'wrench' : null });
       c.restore();

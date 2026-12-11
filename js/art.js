@@ -12,8 +12,9 @@
 // Conventions worth knowing when calling Art.person:
 //   * every kind is drawn at a NOMINAL adult size (~44 px); the caller multiplies
 //     by the agent's scale (VISITOR_TYPES[type].scale -> a kid ends up ~32 px).
-//   * pose.phase is in radians, one full stride (two steps) per 2*PI. Feet do not
-//     slide when phase advances by about Art.STRIDE (0.3) per nominal pixel walked.
+//   * pose.phase is in radians and should advance by about Art.STRIDE (0.21) per WORLD
+//     pixel walked (what agents.js does). The walk cycle is tuned to that: smaller
+//     kinds automatically take quicker, shorter steps.
 //   * a sitting figure keeps the caller's origin on the floor; the seat is assumed
 //     to be about Art.SEAT_H (8.5) world px above it.
 // ============================================================
@@ -33,6 +34,8 @@ const Art = (() => {
   // darker / lighter variants, cached per colour (no string building per frame)
   const _dk = new Map(), _lt = new Map();
   function dk(col) { let v = _dk.get(col); if (!v) { v = Gfx.shade(col, -0.2); _dk.set(col, v); } return v; }
+  const _ck = new Map();
+  function cheek(col) { let v = _ck.get(col); if (!v) { v = Gfx.mix(Gfx.shade(col, 0.25), '#ff8aa0', 0.55); _ck.set(col, v); } return v; }
   function lt(col) { let v = _lt.get(col); if (!v) { v = Gfx.shade(col, 0.32); _lt.set(col, v); } return v; }
 
   // ---------- tiny path helpers (no option objects, cheap to call) ----------
@@ -154,7 +157,7 @@ const Art = (() => {
       ip(c, 'M-6.2 -1.8 L6.2 -1.8', null, IW * 0.6, '#2a9cc4');
       ip(c, 'M-6.8 -6.5 L6.8 -6.5 L5.2 10.4 L-5.2 10.4 Z', null);
       c.fillStyle = K.white;
-      c.beginPath(); c.arc(-2, 3, 1.3, 0, TAU); c.arc(1.8, 6.4, 0.9, 0, TAU); c.arc(2.4, 1.2, 0.7, 0, TAU); c.fill();
+      c.beginPath(); c.arc(-2.2, 2.6, 1.3, 0, TAU); c.fill(); c.beginPath(); c.arc(1.9, 6.2, 1, 0, TAU); c.fill();
     },
     bladder(c) {
       ir(c, -9.6, -10, 6.6, 13, 1.6, '#e7f5fb');                       // tank
@@ -470,16 +473,17 @@ const Art = (() => {
     },
     sound(c) {
       ip(c, 'M-10.2 -3.6 L-6 -3.6 L-0.6 -8.8 L-0.6 8.8 L-6 3.6 L-10.2 3.6 Z', K.teal);
-      c.strokeStyle = INK; c.lineWidth = IW * 1.15;
-      c.beginPath(); c.arc(0.4, 0, 4.4, -0.85, 0.85); c.stroke();
-      c.beginPath(); c.arc(0.4, 0, 8.6, -0.85, 0.85); c.stroke();
+      for (let r = 4.6; r < 10; r += 4.2) {
+        c.beginPath(); c.arc(0.6, 0, r, -0.8, 0.8);
+        c.strokeStyle = INK; c.lineWidth = 1.1 + IW * 2; c.stroke(); c.strokeStyle = K.teal; c.lineWidth = 1.1; c.stroke();
+      }
     },
     mute(c) {
       ip(c, 'M-10.2 -3.6 L-6 -3.6 L-0.6 -8.8 L-0.6 8.8 L-6 3.6 L-10.2 3.6 Z', '#b9b2c2');
       io(c, 'M3.4 -3.6 L10 3.6 M10 -3.6 L3.4 3.6', 1.5, K.rose);
     },
     musicnote(c) {
-      il(c, 'M-2.6 6.4 L-2.6 -6.4 M8.6 3.8 L8.6 -8.8', IW * 1.2);
+      io(c, 'M-2.6 6.4 L-2.6 -6.4 M8.6 3.8 L8.6 -8.8', 1, K.purple);
       ip(c, 'M-2.6 -8.8 L8.6 -11 L8.6 -6.6 L-2.6 -4.4 Z', K.purple);
       ie(c, -5.6, 6.8, 3.5, 2.7, -0.35, K.purple);
       ie(c, 5.6, 4.2, 3.5, 2.7, -0.35, K.purple);
@@ -580,7 +584,7 @@ const Art = (() => {
   // ============================================================
   // PEOPLE
   // ============================================================
-  const SKINS = ['#ffe1c8', '#fbd0ab', '#f2bd92', '#e3a579', '#c98b5f', '#a86e48', '#8a5636', '#6e4429'];
+  const SKINS = ['#ffe1c8', '#fbd0ab', '#f2bd92', '#e3a579', '#c98b5f', '#a86e48', '#8f5a38', '#774a2c'];
   const HAIRS = ['#2b2230', '#3f2a22', '#5c3a24', '#7d4e2a', '#a8672f', '#c98a3a', '#e3b45a', '#c2502c'];
   const GREYS = ['#ece9e4', '#d6d3cf', '#bdbabd', '#f7f4ef', '#a9a6ad'];
   const FUNHAIR = ['#ff7eb6', '#4cc9f0', '#9d4edd', '#5cc46b', '#ff8c42'];
@@ -593,7 +597,8 @@ const Art = (() => {
   const SHADOW = 'rgba(59,47,69,0.16)';
   const BLUSH = 'rgba(255,105,105,0.34)';
   const SEAT_H = 8.5;       // assumed seat height (world px) for the sit pose
-  const STRIDE = 0.3;       // phase radians per nominal pixel walked
+  const STRIDE = 0.21;      // phase radians per world pixel the walk cycle is tuned for (AG.PHASE_PER_PX)
+  const FINK = '#241a2e';   // face ink: a touch darker than INK so eyes read on dark skin
 
   function kindScale(kind) {
     const v = typeof VISITOR_TYPES !== 'undefined' ? VISITOR_TYPES[kind] : null;
@@ -602,19 +607,24 @@ const Art = (() => {
   // nominal body metrics (before the caller's scale). leg: floor→hip, tor: hip→shoulder,
   // tw: half torso width, hr: head radius, arm: length of one arm segment.
   const BODY = {
-    kid:     { leg: 10.5, tor: 12.5, tw: 5.8, hr: 10.6, arm: 4.9, lw: 4.2, aw: 3.2, lean: 0.3 },
-    teen:    { leg: 13,   tor: 13.5, tw: 5.6, hr: 8.8,  arm: 5.3, lw: 3.9, aw: 3.0, lean: 0.3 },
-    adult:   { leg: 12.5, tor: 14,   tw: 6.2, hr: 9,    arm: 5.4, lw: 4.2, aw: 3.2, lean: 0.3 },
-    senior:  { leg: 11.5, tor: 14,   tw: 6.3, hr: 8.9,  arm: 5.3, lw: 4.2, aw: 3.2, lean: 1.7 },
-    biz:     { leg: 13,   tor: 14.2, tw: 6.4, hr: 8.7,  arm: 5.5, lw: 4.2, aw: 3.3, lean: 0.2 },
-    tourist: { leg: 12,   tor: 14.2, tw: 6.6, hr: 9,    arm: 5.4, lw: 4.3, aw: 3.3, lean: 0.3 },
-    janitor: { leg: 12.5, tor: 14,   tw: 6.3, hr: 9,    arm: 5.4, lw: 4.3, aw: 3.2, lean: 0.4 },
-    guard:   { leg: 13,   tor: 14.4, tw: 6.7, hr: 8.8,  arm: 5.5, lw: 4.3, aw: 3.4, lean: 0.1 },
-    tech:    { leg: 12.5, tor: 14,   tw: 6.4, hr: 9,    arm: 5.4, lw: 4.3, aw: 3.3, lean: 0.3 },
-    keeper:  { leg: 12.5, tor: 14,   tw: 6.2, hr: 9.1,  arm: 5.4, lw: 4.2, aw: 3.2, lean: 0.3 },
-    vip:     { leg: 13.2, tor: 14.4, tw: 6.1, hr: 8.6,  arm: 5.5, lw: 4.0, aw: 3.1, lean: 0.1 },
+    kid:     { leg: 10.5, tor: 12.5, tw: 5.8, hr: 10.6, arm: 4.9, lw: 4.2, aw: 3.0, lean: 0.3 },
+    teen:    { leg: 13,   tor: 13.5, tw: 5.6, hr: 8.8,  arm: 5.3, lw: 3.9, aw: 2.7, lean: 0.3 },
+    adult:   { leg: 12.5, tor: 14,   tw: 6.2, hr: 9,    arm: 5.4, lw: 4.2, aw: 2.9, lean: 0.3 },
+    senior:  { leg: 11.5, tor: 14,   tw: 6.3, hr: 8.9,  arm: 5.3, lw: 4.2, aw: 2.9, lean: 1.7 },
+    biz:     { leg: 13,   tor: 14.2, tw: 6.4, hr: 8.7,  arm: 5.5, lw: 4.2, aw: 3.0, lean: 0.2 },
+    tourist: { leg: 12,   tor: 14.2, tw: 6.6, hr: 9,    arm: 5.4, lw: 4.3, aw: 3.0, lean: 0.3 },
+    janitor: { leg: 12.5, tor: 14,   tw: 6.3, hr: 9,    arm: 5.4, lw: 4.3, aw: 2.9, lean: 0.4 },
+    guard:   { leg: 13,   tor: 14.4, tw: 6.7, hr: 8.8,  arm: 5.5, lw: 4.3, aw: 3.1, lean: 0.1 },
+    tech:    { leg: 12.5, tor: 14,   tw: 6.4, hr: 9,    arm: 5.4, lw: 4.3, aw: 3.0, lean: 0.3 },
+    keeper:  { leg: 12.5, tor: 14,   tw: 6.2, hr: 9.1,  arm: 5.4, lw: 4.2, aw: 2.9, lean: 0.3 },
+    vip:     { leg: 13.2, tor: 14.4, tw: 6.1, hr: 8.6,  arm: 5.5, lw: 4.0, aw: 2.8, lean: 0.1 },
   };
-  for (const k in BODY) BODY[k].sc = kindScale(k);
+  for (const k in BODY) {
+    const b = BODY[k];
+    b.sc = kindScale(k);
+    b.ps = 1.18 / Math.pow(b.sc, 0.7);      // phase multiplier: small people step faster
+    b.A = k === 'kid' ? 0.7 : k === 'senior' ? 0.5 : 0.6;   // stride half-angle (radians)
+  }
   const KINDS = ['kid', 'teen', 'adult', 'senior', 'biz', 'tourist', 'janitor', 'guard', 'tech', 'mascot', 'keeper', 'vip'];
 
   // ---------- looks ----------
@@ -915,18 +925,32 @@ const Art = (() => {
   }
 
   // ---------- head parts (drawn in "head space": centre 0,0, radius 9, facing +x) ----------
+  function curls(c, cx, cy, R, rb, n) {      // scalloped blob: n bumps of radius rb on a ring of radius R
+    c.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = i * TAU / n - PI / 2;
+      c.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, rb, a - 1.25, a + 1.25);
+    }
+    c.closePath();
+  }
+  function fringe(c, L) {                    // forehead → in front of the ear (appended to the current path)
+    if (L.fr === 1) { c.quadraticCurveTo(6, -1.4, 2.8, -3.6); c.quadraticCurveTo(0.8, -1, -1.8, -3); }
+    else if (L.fr === 2) { c.lineTo(7.8, -2.8); c.lineTo(-1.4, -2.4); }
+    else c.quadraticCurveTo(4.5, -4.6, -1.4, -3.4);
+    c.quadraticCurveTo(-4.9, -2.6, -4.7, 3.6);
+  }
   function hairBack(c, L, sw) {
     const col = L.hair;
     switch (L.hs) {
       case 'long': rr(c, -10.7, -3, 9.8, 19.6, 4.2); fs(c, col, 1.3); break;
-      case 'pony': c.beginPath(); c.ellipse(-10.8 - sw, 3.6, 2.9, 6.3, 0.5 + sw * 0.1, 0, TAU); fs(c, col, 1.3); break;
+      case 'pony': c.beginPath(); c.ellipse(-10.5 - sw, 2.8, 2.6, 5.5, 0.55 + sw * 0.1, 0, TAU); fs(c, col, 1.3); break;
       case 'bun': c.beginPath(); c.arc(-6.8, -8.4, 4.2, 0, TAU); fs(c, col, 1.3); break;
       case 'pigtails':
         c.beginPath(); c.ellipse(10.2, 3, 2.3, 4.2, -0.4, 0, TAU); fs(c, col, 1.2);
         c.beginPath(); c.ellipse(-10.8 - sw * 0.6, 3.8, 3.2, 5.2, 0.45, 0, TAU); fs(c, col, 1.3);
         break;
-      case 'afro': c.beginPath(); c.arc(-0.8, -2.8, 12.6, 0, TAU); fs(c, col, 1.3); break;
-      case 'perm': c.beginPath(); c.arc(-0.8, -2, 11, 0, TAU); fs(c, col, 1.3); break;
+      case 'afro': curls(c, -0.9, -2.6, 9.3, 4.3, 9); fs(c, col, 1.3); break;
+      case 'perm': curls(c, -0.9, -1.8, 7.9, 3.9, 8); fs(c, col, 1.3); break;
       case 'mohawk':
         c.beginPath(); c.moveTo(-8.4, -3.6); c.quadraticCurveTo(-7.4, -15, 0.6, -15); c.quadraticCurveTo(8, -14.4, 8.4, -5.2); c.closePath();
         fs(c, col, 1.3); break;
@@ -936,8 +960,13 @@ const Art = (() => {
     const s = L.hs;
     if (s === 'bald' || s === 'mohawk') return;
     c.beginPath();
+    if (s === 'afro' || s === 'perm') {       // part of the curly mass: no outer outline, only the hairline
+      c.arc(0, 0, 9.6, PI * 0.84, PI * 1.8); fringe(c, L); c.closePath(); c.fillStyle = L.hair; c.fill();
+      c.beginPath(); c.moveTo(9.6 * Math.cos(PI * 1.8), 9.6 * Math.sin(PI * 1.8)); fringe(c, L); ink(c, 1.2);
+      return;
+    }
     if (s === 'balding') {
-      c.arc(0, 0, 9.7, PI * 0.72, PI * 1.32); c.quadraticCurveTo(-5.6, -2.4, -4.4, 3.6);
+      c.arc(0, 0, 9.7, PI * 0.7, PI * 1.24); c.quadraticCurveTo(-3.2, -5.6, -2.6, -1); c.quadraticCurveTo(-2.6, 2.8, -4.6, 4.6);
     } else if (s === 'crop') {
       c.arc(0, 0, 9.6, PI * 0.9, PI * 1.78); c.quadraticCurveTo(1.6, -6.2, -3.6, -4); c.quadraticCurveTo(-6.4, -2.4, -6.4, 2);
     } else if (s === 'spiky') {
@@ -953,11 +982,7 @@ const Art = (() => {
       c.arc(0, -0.4, 10.5, PI * 0.74, PI * 1.8); c.quadraticCurveTo(5, -2, -1.2, -2.6);
       c.quadraticCurveTo(-4.2, -1, -3.4, 7.4); c.quadraticCurveTo(-5, 10, -7.6, 8.4);
     } else {
-      c.arc(0, 0, 9.9, PI * 0.84, PI * 1.8);
-      if (L.fr === 1) { c.quadraticCurveTo(6, -1.4, 2.8, -3.6); c.quadraticCurveTo(0.8, -1, -1.8, -3); }
-      else if (L.fr === 2) { c.lineTo(7.8, -2.8); c.lineTo(-1.4, -2.4); }
-      else c.quadraticCurveTo(4.5, -4.6, -1.4, -3.4);
-      c.quadraticCurveTo(-4.9, -2.6, -4.7, 3.6);
+      c.arc(0, 0, 9.9, PI * 0.84, PI * 1.8); fringe(c, L);
     }
     c.closePath(); fs(c, L.hair, 1.3);
     if (s === 'pigtails') {      // bobbles
@@ -1025,18 +1050,18 @@ const Art = (() => {
       c.fillStyle = INK; c.beginPath(); c.arc(ex1 + 0.4, ey, 0.75, 0, TAU); c.arc(ex2 + 0.4, ey, 0.75, 0, TAU); c.fill();
     } else if (shut) {
       c.beginPath(); c.arc(ex1, ey + 0.9, 1.4, PI * 1.15, PI * 1.85);
-      c.moveTo(ex2 + 1.3 * Math.cos(PI * 1.15), ey + 0.9 + 1.3 * Math.sin(PI * 1.15)); c.arc(ex2, ey + 0.9, 1.3, PI * 1.15, PI * 1.85); ink(c, 1.1);
+      c.moveTo(ex2 + 1.3 * Math.cos(PI * 1.15), ey + 0.9 + 1.3 * Math.sin(PI * 1.15)); c.arc(ex2, ey + 0.9, 1.3, PI * 1.15, PI * 1.85); ink(c, 1.1, FINK);
     } else if (blink) {
-      c.beginPath(); c.moveTo(ex1 - 1.2, ey + 0.4); c.lineTo(ex1 + 1.2, ey + 0.4); c.moveTo(ex2 - 1.1, ey + 0.4); c.lineTo(ex2 + 1.1, ey + 0.4); ink(c, 1.1);
+      c.beginPath(); c.moveTo(ex1 - 1.2, ey + 0.4); c.lineTo(ex1 + 1.2, ey + 0.4); c.moveTo(ex2 - 1.1, ey + 0.4); c.lineTo(ex2 + 1.1, ey + 0.4); ink(c, 1.1, FINK);
     } else {
-      c.fillStyle = INK; c.beginPath(); c.ellipse(ex1, ey, 1.2, 1.65, 0, 0, TAU); c.ellipse(ex2, ey, 1.1, 1.6, 0, 0, TAU); c.fill();
+      c.fillStyle = FINK; c.beginPath(); c.ellipse(ex1, ey, 1.25, 1.75, 0, 0, TAU); c.ellipse(ex2, ey, 1.15, 1.7, 0, 0, TAU); c.fill();
       c.fillStyle = K.white; c.beginPath(); c.arc(ex1 + 0.4, ey - 0.6, 0.45, 0, TAU); c.arc(ex2 + 0.4, ey - 0.6, 0.42, 0, TAU); c.fill();
     }
     if (mood < 34 && !masked && !shut) {       // brows: worried, or cross when really low
       c.beginPath();
       if (mood < 16) { c.moveTo(ex1 - 1.6, ey - 3.4); c.lineTo(ex1 + 1.3, ey - 2.3); c.moveTo(ex2 + 1.5, ey - 3.4); c.lineTo(ex2 - 1.2, ey - 2.3); }
       else { c.moveTo(ex1 - 1.5, ey - 2.4); c.lineTo(ex1 + 1.2, ey - 3.3); c.moveTo(ex2 + 1.4, ey - 2.4); c.lineTo(ex2 - 1.1, ey - 3.3); }
-      ink(c, 1);
+      ink(c, 1, FINK);
     }
     const g = L.glasses;
     if (g === 1) {
@@ -1067,9 +1092,9 @@ const Art = (() => {
     else if (mouth === 2) { c.beginPath(); c.moveTo(0.5, my - 0.9); c.quadraticCurveTo(2.9, my + 4.4, 5.3, my - 0.9); c.closePath(); fs(c, '#8f2f3f', 1); }
     else if (mouth === 3) { c.beginPath(); c.ellipse(2.9, my + 0.3, 1.2, 1.5, 0, 0, TAU); fs(c, '#8f2f3f', 0.9); }
     else if (mood >= 88) { c.beginPath(); c.moveTo(0.7, my - 0.8); c.quadraticCurveTo(2.9, my + 3.4, 5.1, my - 0.8); c.closePath(); fs(c, '#8f2f3f', 1); }
-    else if (mood >= 66) { c.beginPath(); c.arc(2.9, my - 1.3, 2.4, PI * 0.16, PI * 0.84); ink(c, 1.15); }
-    else if (mood >= 34) { c.beginPath(); c.moveTo(1.5, my + 0.2); c.lineTo(4.3, my + 0.2); ink(c, 1.15); }
-    else { c.beginPath(); c.arc(2.9, my + 2.2, 2.3, PI * 1.2, PI * 1.8); ink(c, 1.15); }
+    else if (mood >= 66) { c.beginPath(); c.arc(2.9, my - 1.3, 2.4, PI * 0.16, PI * 0.84); ink(c, 1.15, FINK); }
+    else if (mood >= 34) { c.beginPath(); c.moveTo(1.5, my + 0.2); c.lineTo(4.3, my + 0.2); ink(c, 1.15, FINK); }
+    else { c.beginPath(); c.arc(2.9, my + 2.2, 2.3, PI * 1.2, PI * 1.8); ink(c, 1.15, FINK); }
   }
 
   // ---------- the person ----------
@@ -1079,7 +1104,7 @@ const Art = (() => {
     const p = pose || NOPOSE;
     if (L.kind === 'mascot') { mascot(c, L, p); return; }
     const B = BODY[L.kind] || BODY.adult;
-    const t = p.t || 0, seed = L.seed || 0, ph = p.phase || 0;
+    const t = p.t || 0, seed = L.seed || 0, ph = (p.phase || 0) * B.ps, SA = B.A;
     const sit = !!p.sit, moving = !!p.moving && !sit;
     let act = p.action || null, carry = p.carry || null;
     if (act === 'work' && !carry) carry = L.kind === 'janitor' ? 'broom' : L.kind === 'tech' ? 'wrench' : null;
@@ -1108,7 +1133,7 @@ const Art = (() => {
     if (act === 'cheer') c.translate(0, -Math.abs(Math.sin(t * 6.5 + seed)) * 2.6);
     else if (act === 'sing') c.rotate(Math.sin(t * 3 + seed) * 0.05);
 
-    const hipY = sit ? -(SEAT_H + 2.1) / B.sc : -(1.8 + legL * Math.cos(0.5 * sn));
+    const hipY = sit ? -(SEAT_H + 2.1) / B.sc : -(1.8 + legL * Math.cos(SA * sn));
     const shY = hipY - B.tor + (moving ? 0 : idle * 0.3);
     const lean = (B.lean || 0) + (moving ? 0.6 : 0);
     const hx = lean, hy = shY - hr + 2.6;
@@ -1116,8 +1141,8 @@ const Art = (() => {
     const lx = lean * 0.7;
 
     // ---- decide what the hands do ----
-    const sNx = -2.3 + lx, sNy = shY + 2.8, sFx = 3.5 + lx, sFy = shY + 3;
-    const reach = U * 2 - 0.9;
+    const sNx = -3.1 + lx, sNy = shY + 2.9, sFx = 4.3 + lx, sFy = shY + 3.1;
+    const reach = U * 2 - 0.35;
     const nearBusy = !!carry || (act && act !== 'style');
     let held = nearBusy ? null : (L.held || null);
     let nBag = 0, fBag = 0;
@@ -1167,7 +1192,7 @@ const Art = (() => {
       if (k > 0.9) mouth = 3;
     } else if (act === 'browse') {
       const k = Math.sin(t * 2.3 + seed);
-      nTx = sNx + 9.4; nTy = sNy + 2.6 + k * 1.8; tilt = -0.06 + k * 0.05;
+      nTx = sNx + 9; nTy = sNy - 1.6 + k * 2; tilt = -0.07 + k * 0.04;
     } else if (act === 'play') {
       nTx = sNx + 8.6; nTy = sNy + 5 + Math.sin(t * 13 + seed) * 0.9;
       fTx = sFx + 7.4; fTy = sFy + 4.6 + Math.cos(t * 11 + seed) * 0.9; farLate = true;
@@ -1184,7 +1209,7 @@ const Art = (() => {
       mouth = k > 0.8 ? 1 : 0; tilt = -0.09;
     } else if (act === 'cheer') {
       const w = Math.sin(t * 9 + seed) * 2;
-      nTx = sNx - 4.6 + w; nTy = sNy - 9.6; fTx = sFx + 6 - w; fTy = sFy - 9.6; farLate = true; mouth = 2;
+      nTx = sNx - 6 + w; nTy = sNy - 8.4; fTx = sFx + 6.6 - w; fTy = sFy - 8.4; farLate = true; mouth = 2;
     } else if (act === 'work') {
       nTx = sNx + 8 + Math.sin(t * 5 + seed) * 1.4; nTy = sNy + 5;
       fTx = sFx + 6.4 + Math.cos(t * 5 + seed) * 1.4; fTy = sFy + 5.4; farLate = true;
@@ -1211,8 +1236,8 @@ const Art = (() => {
       limb(c, hFx, hipY, hFx + kx + 0.8, hipY - 0.6, hFx + kx + 1.6, ay, LW, dk(legC)); shoeAt(c, hFx + kx + 1.6, ay, 0, dk(L.shoe));
       limb(c, hNx, hipY, hNx + kx + 0.6, hipY - 0.3, hNx + kx + 1.2, ay, LW, legC); shoeAt(c, hNx + kx + 1.2, ay, 0, L.shoe);
     } else {
-      leg(c, hFx, hipY, -0.5 * sn, Math.max(0, -cs) * 1.15, T, LW, dk(legC), dk(L.shoe));
-      leg(c, hNx, hipY, 0.5 * sn, Math.max(0, cs) * 1.15, T, LW, legC, L.shoe);
+      leg(c, hFx, hipY, -SA * sn, Math.max(0, -cs) * 1.15, T, LW, dk(legC), dk(L.shoe));
+      leg(c, hNx, hipY, SA * sn, Math.max(0, cs) * 1.15, T, LW, legC, L.shoe);
     }
     // ---- shorts / skirt ----
     if (L.bot === 'shorts') {
@@ -1306,11 +1331,15 @@ const Art = (() => {
     hairBack(c, L, sw);
     c.beginPath(); c.ellipse(0, 0, 9.2, 8.9, 0, 0, TAU); fs(c, skin, 1.3);
     const s = L.hs;
-    if (s === 'bald' || s === 'balding' || s === 'crop' || s === 'mohawk' || s === 'bun' || s === 'pony') {
+    if (s === 'bald' || s === 'crop' || s === 'mohawk' || s === 'bun' || s === 'pony') {
       c.beginPath(); c.arc(-5, 1.8, 2, 0, TAU); fs(c, skin, 1.1);
     }
     drawFace(c, L, mood, blink, mouth, shut, carry === 'swag');
     hairFront(c, L);
+    if (s === 'balding') { c.beginPath(); c.arc(-3.4, 2, 2, 0, TAU); fs(c, skin, 1.1); }
+    else if (s !== 'bald' && s !== 'mohawk' && (!L.hat || L.hat === 'phones' || L.hat === 'visor')) {
+      c.beginPath(); c.arc(0, 0, 7.4, PI * 1.3, PI * 1.52); ink(c, 1.5, lt(L.hair));
+    }
     if (L.hat) hat(c, L);
     c.restore();
 
@@ -1339,59 +1368,65 @@ const Art = (() => {
     c.restore();
   }
 
-  // ---------- the mascot: a round bag-creature with handle "ears" and a price tag ----------
+  // ---------- the mascot: a gumdrop-shaped bag creature with handle "ears", a price tag and a front pocket ----------
   function mascot(c, L, p) {
-    const t = p.t || 0, seed = L.seed || 0, ph = p.phase || 0;
+    const t = p.t || 0, seed = L.seed || 0, ph = (p.phase || 0) * 1.5;
     const moving = !!p.moving, cheer = p.action === 'cheer';
     const sn = moving ? Math.sin(ph) : 0, cs = moving ? Math.cos(ph) : 0;
     const idle = Math.sin(t * 2.4 + seed);
     const mood = (p.mood === undefined || p.mood === null) ? 90 : p.mood;
     const col = L.topCol || K.teal, colD = dk(col), belly = L.top2 || K.cream, feet = L.botCol || K.coral, loop = L.hatCol || K.yellow;
     c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
-    c.fillStyle = SHADOW; c.beginPath(); c.ellipse(0.5, 0, 15, 2.6, 0, 0, TAU); c.fill();
+    c.fillStyle = SHADOW; c.beginPath(); c.ellipse(0.5, 0, 15.5, 2.6, 0, 0, TAU); c.fill();
     const hop = cheer ? -Math.abs(Math.sin(t * 6 + seed)) * 3.6 : 0;
     // feet
-    c.beginPath(); c.ellipse(6.5 - 3.4 * sn, hop - Math.max(0, -cs) * 2.4, 6.2, 4.6, 0, PI, TAU); c.closePath(); fs(c, dk(feet), 1.4);
-    c.beginPath(); c.ellipse(-4.5 + 3.4 * sn, hop - Math.max(0, cs) * 2.4, 6.6, 4.8, 0, PI, TAU); c.closePath(); fs(c, feet, 1.4);
-    // body sways around the feet
+    c.beginPath(); c.ellipse(6.5 - 4.6 * sn, hop - Math.max(0, -cs) * 2.6, 6.2, 4.6, 0, PI, TAU); c.closePath(); fs(c, dk(feet), 1.4);
+    c.beginPath(); c.ellipse(-4.5 + 4.6 * sn, hop - Math.max(0, cs) * 2.6, 6.6, 4.8, 0, PI, TAU); c.closePath(); fs(c, feet, 1.4);
+    // the body waddles around the feet
     c.translate(0, hop + (moving ? -Math.abs(sn) * 1.1 : idle * 0.5));
     c.rotate(moving ? sn * 0.07 : cheer ? Math.sin(t * 6 + seed) * 0.06 : idle * 0.012);
-    // handle ears
-    c.beginPath(); c.moveTo(3.4, -40.5); c.bezierCurveTo(2.6, -51.6, 14.2, -50.6, 10.8, -36.6); ostroke(c, 2.7, dk(loop), 1.25);
-    c.beginPath(); c.moveTo(-9.8, -36); c.bezierCurveTo(-12.6, -50.6, -1.2, -51.8, -2.4, -40.2); ostroke(c, 2.7, loop, 1.25);
+    // handle ears (behind the body)
+    c.beginPath(); c.moveTo(3.2, -40.5); c.bezierCurveTo(2.2, -52, 13.6, -51, 10.2, -37); ostroke(c, 2.7, dk(loop), 1.25);
+    c.beginPath(); c.moveTo(-9.4, -36.6); c.bezierCurveTo(-12.4, -51, -1.4, -52.2, -2.4, -40.4); ostroke(c, 2.7, loop, 1.25);
     // far arm
-    const up = cheer ? 1 : 0, wv = cheer ? Math.sin(t * 9 + seed) * 2.2 : 0;
-    c.beginPath(); c.moveTo(13.5, -22);
-    if (up) c.lineTo(20.5 - wv, -35.5); else c.lineTo(19 + sn * 2.6, -14.5 + idle * 0.4);
-    ostroke(c, 5.8, colD, 1.3);
+    const wv = cheer ? Math.sin(t * 9 + seed) * 2.2 : 0;
+    c.beginPath(); c.moveTo(13.6, -21);
+    if (cheer) c.lineTo(20.5 - wv, -34.5); else c.lineTo(19.4 + sn * 2.6, -13.5 + idle * 0.4);
+    ostroke(c, 5.6, colD, 1.3);
     // body
-    c.beginPath(); c.moveTo(0, -42.4);
-    c.bezierCurveTo(11.4, -42.4, 16.8, -30, 16.8, -19.4); c.bezierCurveTo(16.8, -8, 10, -3, 0, -3);
-    c.bezierCurveTo(-10, -3, -16.8, -8, -16.8, -19.4); c.bezierCurveTo(-16.8, -30, -11.4, -42.4, 0, -42.4);
+    c.beginPath(); c.moveTo(0, -42.6);
+    c.bezierCurveTo(8.6, -42.6, 13, -40, 14.2, -32); c.bezierCurveTo(15.4, -24.5, 17.8, -15, 17, -10);
+    c.bezierCurveTo(16.2, -4.6, 9.6, -3, 0, -3); c.bezierCurveTo(-9.6, -3, -16.2, -4.6, -17, -10);
+    c.bezierCurveTo(-17.8, -15, -15.4, -24.5, -14.2, -32); c.bezierCurveTo(-13, -40, -8.6, -42.6, 0, -42.6);
     c.closePath(); fs(c, col, 1.5);
-    c.beginPath(); c.ellipse(3.4, -13.8, 10.2, 9.4, 0, 0, TAU); c.fillStyle = belly; c.fill();
-    c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 2; c.beginPath(); c.arc(0, -22.5, 13.6, PI * 1.12, PI * 1.36); c.stroke();
+    c.beginPath(); c.moveTo(-10.4, -36.6); c.quadraticCurveTo(0.4, -39.8, 11, -36.9); ink(c, 1, colD);          // bag rim
+    c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 2; c.beginPath(); c.moveTo(-12.6, -27); c.quadraticCurveTo(-11.8, -32.4, -9.4, -34.4); c.stroke();
+    // pocket with a heart
+    c.beginPath(); c.moveTo(-3.6, -18.6); c.lineTo(13.2, -18.6); c.lineTo(12.8, -11.6); c.quadraticCurveTo(12.6, -7.2, 8, -7.2);
+    c.lineTo(1.4, -7.2); c.quadraticCurveTo(-3.2, -7.2, -3.4, -11.6); c.closePath(); fs(c, belly, 1.2);
+    c.beginPath(); c.moveTo(4.8, -10); c.bezierCurveTo(0.8, -12.6, 2.4, -16.2, 4.8, -14.2); c.bezierCurveTo(7.2, -16.2, 8.8, -12.6, 4.8, -10); c.closePath();
+    c.fillStyle = feet; c.fill();
     // face
     const blink = ((t + seed * 0.37) % 3.4) < 0.14;
-    c.fillStyle = 'rgba(255,110,120,0.55)'; c.beginPath(); c.ellipse(-4, -23.4, 2.6, 1.6, 0, 0, TAU); c.ellipse(14, -23.2, 1.7, 1.5, 0, 0, TAU); c.fill();
-    if (blink) { c.beginPath(); c.moveTo(-1.8, -28.2); c.lineTo(3.8, -28.2); c.moveTo(7.6, -28.2); c.lineTo(12.6, -28.2); ink(c, 1.4); }
+    c.fillStyle = cheek(col); c.beginPath(); c.ellipse(-3.6, -24.4, 2.5, 1.6, 0, 0, TAU); c.ellipse(13.4, -24.2, 1.6, 1.5, 0, 0, TAU); c.fill();
+    if (blink) { c.beginPath(); c.moveTo(-1.8, -29.2); c.lineTo(3.8, -29.2); c.moveTo(7.6, -29.2); c.lineTo(12.4, -29.2); ink(c, 1.4); }
     else {
-      c.beginPath(); c.ellipse(1, -28.6, 3.3, 4.1, 0, 0, TAU); fs(c, K.white, 1.2);
-      c.beginPath(); c.ellipse(10.2, -28.4, 2.9, 3.9, 0, 0, TAU); fs(c, K.white, 1.2);
-      c.fillStyle = INK; c.beginPath(); c.arc(2, -28.2, 1.9, 0, TAU); c.arc(11, -28, 1.8, 0, TAU); c.fill();
-      c.fillStyle = K.white; c.beginPath(); c.arc(2.7, -29, 0.7, 0, TAU); c.arc(11.7, -28.8, 0.65, 0, TAU); c.fill();
+      c.beginPath(); c.ellipse(1, -29.6, 3.3, 4.1, 0, 0, TAU); fs(c, K.white, 1.2);
+      c.beginPath(); c.ellipse(9.9, -29.4, 2.9, 3.9, 0, 0, TAU); fs(c, K.white, 1.2);
+      c.fillStyle = INK; c.beginPath(); c.arc(2, -29.2, 1.9, 0, TAU); c.arc(10.7, -29, 1.8, 0, TAU); c.fill();
+      c.fillStyle = K.white; c.beginPath(); c.arc(2.7, -30, 0.7, 0, TAU); c.arc(11.4, -29.8, 0.65, 0, TAU); c.fill();
     }
-    if (cheer || mood >= 80) { c.beginPath(); c.moveTo(1.6, -23.4); c.quadraticCurveTo(6, -16.2, 10.4, -23.4); c.closePath(); fs(c, '#8f2f3f', 1.2); }
-    else if (mood >= 40) { c.beginPath(); c.arc(6, -25, 4.6, PI * 0.14, PI * 0.86); ink(c, 1.4); }
-    else { c.beginPath(); c.moveTo(3.4, -21.6); c.lineTo(8.6, -21.6); ink(c, 1.4); }
+    if (cheer || mood >= 80) { c.beginPath(); c.moveTo(1.6, -24.4); c.quadraticCurveTo(5.8, -18, 10, -24.4); c.closePath(); fs(c, '#8f2f3f', 1.2); }
+    else if (mood >= 40) { c.beginPath(); c.arc(5.8, -26, 4.4, PI * 0.14, PI * 0.86); ink(c, 1.4); }
+    else { c.beginPath(); c.moveTo(3.4, -22.8); c.lineTo(8.4, -22.8); ink(c, 1.4); }
     // price tag hanging from the near handle
-    c.beginPath(); c.moveTo(-10.2, -44.6); c.lineTo(-13.4, -39.8); ink(c, 0.9);
-    c.beginPath(); c.moveTo(-13.2, -41); c.lineTo(-10.4, -38.2); c.lineTo(-13.6, -33.4); c.lineTo(-17.6, -36.8); c.closePath(); fs(c, K.white, 1.1);
-    c.beginPath(); c.arc(-14.6, -36.4, 1.15, 0, TAU); c.fillStyle = feet; c.fill();
+    c.beginPath(); c.moveTo(-10, -45.2); c.lineTo(-13.4, -40.4); ink(c, 0.9);
+    c.beginPath(); c.moveTo(-13.2, -41.6); c.lineTo(-10.4, -38.8); c.lineTo(-13.6, -34); c.lineTo(-17.6, -37.4); c.closePath(); fs(c, K.white, 1.1);
+    c.beginPath(); c.arc(-14.6, -37, 1.15, 0, TAU); c.fillStyle = feet; c.fill();
     // near arm
-    c.beginPath(); c.moveTo(-10.6, -22.6);
-    if (up) c.lineTo(-17.6 + wv, -36); else c.lineTo(-14.6 - sn * 2.6, -13.6 + idle * 0.4);
-    ostroke(c, 6, col, 1.3);
+    c.beginPath(); c.moveTo(-11.4, -21.6);
+    if (cheer) c.lineTo(-18.4 + wv, -35); else c.lineTo(-15.6 - sn * 2.6, -12.8 + idle * 0.4);
+    ostroke(c, 5.8, col, 1.3);
     c.restore();
   }
 
@@ -1416,10 +1451,10 @@ const Art = (() => {
   }
 
   function litter(c, kind) {
-    c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round'; c.scale(1.15, 1.15);
     switch ((kind | 0) & 3) {
       case 0:   // crumpled paper
-        c.beginPath(); c.moveTo(-3.6, -1.2); c.lineTo(-4, -4.4); c.lineTo(-1.6, -6.8); c.lineTo(1.5, -7); c.lineTo(3.9, -5); c.lineTo(4.1, -2); c.lineTo(2, 0); c.lineTo(-1.6, 0); c.closePath();
+        c.beginPath(); c.moveTo(-3.4, -1); c.quadraticCurveTo(-5, -2.8, -3.8, -4.6); c.lineTo(-1.6, -6.8); c.quadraticCurveTo(0.4, -7.8, 1.8, -6.8); c.lineTo(3.9, -5); c.quadraticCurveTo(5, -3.2, 3.8, -1.6); c.lineTo(2, 0); c.lineTo(-1.6, 0); c.closePath();
         fs(c, '#f6f2ea', 1.1);
         c.beginPath(); c.moveTo(-1.6, -6.8); c.lineTo(0.2, -3.6); c.lineTo(4.1, -2); c.moveTo(-4, -4.4); c.lineTo(0.2, -3.6); c.lineTo(-1.6, 0); ink(c, 0.7, INK_SOFT);
         break;
@@ -1479,8 +1514,19 @@ const Art = (() => {
   function makeCar() {
     return {
       type: wpick([['sedan', 3], ['hatch', 3], ['wagon', 2], ['van', 2], ['pickup', 2], ['bug', 3]]),
-      col: pick(CAR_COLS), skin: pick(SKINS), hair: pick(HAIRS), seed: randInt(0, 999), stripe: chance(0.25),
+      col: pick(CAR_COLS), acc: pick(['#ff6b6b', '#ffd23f', '#2ec4b6', '#5b6ee1', '#ff8c42']), skin: pick(SKINS), hair: pick(HAIRS), seed: randInt(0, 999), stripe: chance(0.25),
     };
+  }
+  function miniHead(c, x, y, r, skin, hair) {     // tiny version of the people's heads, for windows
+    const k = r / 9;
+    c.save(); c.translate(x, y); c.scale(k, k);
+    c.beginPath(); c.arc(0, 0, 9, 0, TAU); fs(c, skin, 1 / k);
+    c.fillStyle = INK; c.beginPath(); c.ellipse(1, 1.4, 1.5, 2, 0, 0, TAU); c.ellipse(5.8, 1.4, 1.4, 1.9, 0, 0, TAU); c.fill();
+    if (hair) {
+      c.beginPath(); c.arc(0, 0, 9.9, PI * 0.84, PI * 1.8); c.quadraticCurveTo(4.5, -4.6, -1.4, -3.4); c.quadraticCurveTo(-4.9, -2.6, -4.7, 3.6); c.closePath();
+      fs(c, hair, 1 / k);
+    }
+    c.restore();
   }
   function wheel(c, x, r, rot) {
     c.beginPath(); c.arc(x, -r, r, 0, TAU); fs(c, '#3a3340', 1.4);
@@ -1505,7 +1551,7 @@ const Art = (() => {
     const body = P(D.body);
     c.fillStyle = col; c.fill(body);
     c.fillStyle = dk(col); c.fillRect(-36, -10.2, 73, 4.7);                   // sill
-    if (D.van) { c.fillStyle = lt(col); c.fillRect(-37, -24.4, 49, 5); }
+    if (D.van) { c.fillStyle = L.acc || lt(col); c.fillRect(-40, -24.4, 52, 4.4); c.beginPath(); c.arc(-14, -30.4, 3.4, 0, TAU); c.fill(); }
     else if (L.stripe) { c.fillStyle = lt(col); c.fillRect(-35, -16.6, 70, 2.2); }
     c.strokeStyle = lt(col); c.lineWidth = 1.2; c.beginPath();
     if (D.van) { c.moveTo(-36, -36.4); c.lineTo(20, -36.4); } else { c.moveTo(-34, -19.6); c.lineTo(33, -18.4); }
@@ -1514,8 +1560,7 @@ const Art = (() => {
     // glass + driver
     const glass = P(D.glass);
     c.fillStyle = K.glass; c.fill(glass);
-    c.beginPath(); c.arc(D.dx, D.dy, 3.7, 0, TAU); fs(c, L.skin || '#f2bd92', 1);
-    c.beginPath(); c.arc(D.dx - 0.2, D.dy - 0.3, 3.9, PI * 0.78, PI * 1.82); c.closePath(); fs(c, L.hair || '#5c3a24', 1);
+    miniHead(c, D.dx, D.dy + 0.2, 3.9, L.skin || '#f2bd92', L.hair || '#5c3a24');
     c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(D.dx + 5.6, D.dy - 3.6); c.lineTo(D.dx + 8.4, D.dy - 0.6); c.stroke();
     c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke(glass);
     for (let i = 0; i < D.p.length; i++) { c.fillStyle = col; c.fillRect(D.p[i] - 1.2, -31.4, 2.4, 8.2); c.beginPath(); c.moveTo(D.p[i] - 1.2, -31.4); c.lineTo(D.p[i] - 1.2, -23.2); c.moveTo(D.p[i] + 1.2, -31.4); c.lineTo(D.p[i] + 1.2, -23.2); ink(c, 0.9); }
@@ -1535,7 +1580,7 @@ const Art = (() => {
     c.restore();
   }
 
-  const BUS = { len: 170, h: 62, doorX: 41 };   // doorX: centre of the door, relative to the bus origin
+  const BUS = { len: 170, h: 62, doorX: 38 };   // doorX: centre of the door, relative to the bus origin
   function bus(c, t, doorOpen) {
     t = t || 0;
     const open = doorOpen === true ? 1 : !doorOpen ? 0 : clamp(+doorOpen, 0, 1);
@@ -1558,8 +1603,7 @@ const Art = (() => {
     for (let i = 0; i < 5; i++) { rr(c, -79 + i * 21, -55, 18, 18, 2.6); c.fillStyle = K.glass; c.fill(); }
     for (let i = 0; i < heads.length; i++) {
       const h = heads[i], y = -42.4 + Math.sin(t * 2 + i * 1.7) * 0.3;
-      c.beginPath(); c.arc(h[0], y, 4.4, 0, TAU); fs(c, h[1], 1);
-      c.beginPath(); c.arc(h[0] - 0.3, y - 0.3, 4.6, PI * 0.8, PI * 1.84); c.closePath(); fs(c, h[2], 1);
+      miniHead(c, h[0], y, 4.8, h[1], h[2]);
     }
     c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 1.3; c.beginPath();
     for (let i = 0; i < 5; i++) { c.moveTo(-66 + i * 21, -53); c.lineTo(-63.4 + i * 21, -47.6); }
@@ -1568,11 +1612,11 @@ const Art = (() => {
     // driver's window
     const dw = P('M56 -55 L71.6 -55 Q75.4 -55 76.8 -51.6 L80.6 -41.4 L80.6 -36.4 L56 -36.4 Z');
     c.fillStyle = K.glass; c.fill(dw);
-    c.beginPath(); c.arc(66, -43.4, 4.4, 0, TAU); fs(c, '#f2bd92', 1);
-    c.beginPath(); c.moveTo(61.4, -44.6); c.quadraticCurveTo(65.6, -51.2, 71.4, -45.4); c.lineTo(73.6, -44.6); c.lineTo(61.4, -44.6); c.closePath(); fs(c, '#3d5a80', 1);
+    miniHead(c, 66, -42.8, 4.8, '#f2bd92', null);
+    c.beginPath(); c.moveTo(61, -44.4); c.quadraticCurveTo(65.6, -51.6, 71.2, -45.4); c.lineTo(74.2, -44.4); c.closePath(); fs(c, '#3d5a80', 1);
     c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke(dw);
     // door
-    const x0 = 30, x1 = 52, y0 = -56, y1 = -9;
+    const x0 = 27, x1 = 49, y0 = -56, y1 = -9;
     rr(c, x0, y0, x1 - x0, y1 - y0, 2); fs(c, '#4a3b5c', 1.4);
     c.fillStyle = '#6b5b78'; c.fillRect(x0 + 1, y1 - 5, x1 - x0 - 2, 4.2);         // step
     c.beginPath(); c.moveTo(x1 - 3.4, y0 + 8); c.lineTo(x1 - 3.4, y1 - 9); ink(c, 1.5, K.yellow);
