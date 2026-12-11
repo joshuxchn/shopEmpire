@@ -123,7 +123,7 @@ const UI = (function () {
   // ==========================================================
   // portraits (Art.person on a little canvas)
   // ==========================================================
-  // o: { zoom, feet (0..1 of height), mood, action, t, flip }
+  // o: { head (true = head-and-shoulders crop), zoom, mood, action, carry, bags, t, flip }
   function drawPortrait(cv, look, o) {
     o = o || {};
     const w = cv.width, hh = cv.height;
@@ -131,8 +131,12 @@ const UI = (function () {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, w, hh);
     try {
-      const k = (o.zoom || 1) * hh / 64;
-      c.translate(w / 2, hh * (o.feet || 0.94));
+      let ht = 44;
+      try { if (Art.heightOf) ht = Art.heightOf(look) || 44; } catch (e) { /* default */ }
+      let k, feet;
+      if (o.head) { k = hh / (ht * 0.56); feet = hh * 0.07 + ht * k; }        // head and shoulders
+      else { k = hh * 0.86 / Math.max(ht, 40) * (o.zoom || 1); feet = hh * 0.95; }   // whole figure
+      c.translate(w / 2, feet);
       c.scale(k * (o.flip ? -1 : 1), k);
       Art.person(c, look, { phase: 0, moving: false, sit: false, mood: o.mood === undefined ? 75 : o.mood, bags: o.bags || 0,
         carry: o.carry || null, action: o.action || null, t: o.t || 0.6 });
@@ -144,7 +148,12 @@ const UI = (function () {
     return cv;
   }
   function advisorLook() {
-    if (!st.advisorLook) { try { st.advisorLook = Art.makeLook('keeper'); } catch (e) { st.advisorLook = { kind: 'keeper', seed: 7 }; } }
+    if (!st.advisorLook) {
+      // the same friendly face every time: pick a seeded look once
+      const keep = Math.random;
+      try { Math.random = mulberry32(20261); st.advisorLook = Art.makeLook('keeper'); } catch (e) { st.advisorLook = { kind: 'keeper', seed: 7 }; }
+      Math.random = keep;
+    }
     return st.advisorLook;
   }
 
@@ -163,7 +172,7 @@ const UI = (function () {
   function tip(text, title) {
     const el = $('tip');
     el.innerHTML = '';
-    const cv = portrait(advisorLook(), 64, { zoom: 2.3, feet: 1.62, mood: 80 });
+    const cv = portrait(advisorLook(), 54, { head: true, mood: 85 });
     const close = () => { el.classList.add('out'); setTimeout(() => { el.classList.add('hidden'); el.classList.remove('out'); }, 300); st.tipTimer = 0; };
     el.append(cv, h('div.tt', null, h('b', { text: title || 'Advisor Pip says' }), h('div', { text }),
       h('button.btn.small.teal', { onclick: () => { sfx('click'); close(); } }, img('check'), 'Got it')));
@@ -992,7 +1001,7 @@ const UI = (function () {
   function buildVisitorInspector(el, v) {
     const R = st.insp.r, T = VISITOR_TYPES[v.type];
     st.insp.wishAll = v.wishes.slice();
-    R.pic = portrait(v.look, 48, { zoom: 2.2, feet: 1.5, mood: v.mood });
+    R.pic = portrait(v.look, 40, { head: true, mood: v.mood });
     const head = panelHead(v.name, (v.vip ? 'Mall critic' : T ? T.label : v.type), R.pic, v.vip ? '#9d4edd' : 'var(--sky)', closeInspector);
     R.sub = head._sub;
     el.append(head);
@@ -1052,7 +1061,7 @@ const UI = (function () {
       if (!st.insp.wishAll.length) R.wishes.append(h('span.muted', { text: v.thief ? 'Nothing honest, anyway.' : v.vip ? 'Judging everything.' : 'Just here for a look around.' }));
       for (const w of st.insp.wishAll) R.wishes.append(h('span.chip' + (v.wishes.indexOf(w) < 0 ? '.done' : ''), null, img(w, '', 16), wantLabel(w)));
     }
-    if (R.pic && st.refreshCount % 2 === 0) drawPortrait(R.pic, v.look, { zoom: 2.2, feet: 1.5, mood: v.mood, bags: v.bags, carry: v.carry, t: performance.now() / 1000 });
+    if (R.pic && st.refreshCount % 2 === 0) drawPortrait(R.pic, v.look, { head: true, mood: v.mood, carry: v.carry, t: performance.now() / 1000 });
     setText(R.followBtn.querySelector('span'), st.follow === v ? 'Stop following' : 'Follow');
     setCls(R.followBtn, 'active', st.follow === v);
   }
@@ -1060,7 +1069,7 @@ const UI = (function () {
   // ----- staff -----
   function buildStaffInspector(el, a) {
     const R = st.insp.r, d = STAFF[a.type];
-    R.pic = portrait(a.look, 48, { zoom: 2.2, feet: 1.5, mood: 80, carry: a.carry });
+    R.pic = portrait(a.look, 40, { head: true, mood: 80 });
     el.append(panelHead(a.name, d ? d.name : a.type, R.pic, 'var(--coral)', closeInspector));
     const body = h('div.p-body');
     el.append(body);
@@ -1121,7 +1130,7 @@ const UI = (function () {
         R.assign.append(h('button' + (asg === f ? '.on' : ''), { text: label, tip: f === null ? 'Whole mall' : floorName(f), onclick: () => { act(Game.assign(a.id, f)); refreshInspector(); } }));
       }
     }
-    if (R.pic && st.refreshCount % 2 === 0) drawPortrait(R.pic, a.look, { zoom: 2.2, feet: 1.5, mood: 80, carry: a.carry, action: a.action, t: performance.now() / 1000 });
+    if (R.pic && st.refreshCount % 2 === 0) drawPortrait(R.pic, a.look, { head: true, mood: 80, t: performance.now() / 1000 });
     setText(R.followBtn.querySelector('span'), st.follow === a ? 'Stop following' : 'Follow');
     setCls(R.followBtn, 'active', st.follow === a);
   }
@@ -1180,7 +1189,7 @@ const UI = (function () {
         const res = Game.hire(k);
         if (act(res)) toast((res.staff ? res.staff.name : 'A new ' + d.name.toLowerCase()) + ' joins as ' + d.name.toLowerCase() + '.', 'good');
       } }, img('staff', '', 18), h('span', { text: 'Hire ' + fmtMoney(d.hire) }));
-      const card = h('div.hire', null, portrait(look, 64, { zoom: 1.05, mood: 85, carry: k === 'janitor' ? 'broom' : k === 'tech' ? 'wrench' : null }),
+      const card = h('div.hire', null, portrait(look, 64, { mood: 85, carry: k === 'janitor' ? 'broom' : k === 'tech' ? 'wrench' : null }),
         h('div.nm', { text: d.name }), h('div.ds', { text: d.desc }), h('div.sal', { text: fmtMoney(d.salary) + ' a day' }), btn);
       cards[k] = { card, btn };
       grid.append(card);
@@ -1216,7 +1225,7 @@ const UI = (function () {
             sfx('click');
             const ag = Game.staff.find(x => x.id === r.id);
             if (ag) { openInspector('staff', ag); try { Render.focus(ag.x, ag.y - 30); } catch (e) { /* ignore */ } }
-          } }, portrait(r.look, 40, { zoom: 2, feet: 1.45, mood: 80 }), h('div.who', null, h('b', { text: r.name }), task), starRow(r.level, 3, 14));
+          } }, portrait(r.look, 40, { head: true, mood: 80 }), h('div.who', null, h('b', { text: r.name }), task), starRow(r.level, 3, 14));
           row._a = a; row._r = r; row._task = task;
           setText(task, (STAFF[r.kind] ? STAFF[r.kind].name : '') + ' · ' + ((a && a.task) || '') + ' · ' + (r.assign === null ? 'all floors' : floorName(r.assign)));
           roster.append(row);
