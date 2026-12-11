@@ -1194,7 +1194,7 @@ const Render = (() => {
       const fb = floorBg(s.cols, f === 0 ? 0 : f % 4, k);
       g.drawImage(fb.canvas, 0, -FLOOR_H, fb.w, fb.h);
       for (const it of s.items) {
-        if (it.floor !== f) continue;
+        if (it.floor !== f || World.isFrontType(it.type)) continue;
         const ox = it.col * CELL;
         if (k > 2) { g.save(); g.translate(ox, 0); ShopArt.draw(g, it.type, { level: it.level, layer: 'back', flip: it.flip, broken: it.broken }); g.restore(); }
         else { const sb = ShopArt.sprite(it.type, it.level, 'back', it.flip, it.broken); g.drawImage(sb.canvas, ox + sb.x, sb.y, sb.w, sb.h); }
@@ -1204,19 +1204,33 @@ const Render = (() => {
     return e;
   }
   const _noFront = new Set();
-  function frontEntry(it) {
-    const k = capK(3), key = 'front|' + it.type + '|' + it.level + '|' + (it.flip ? 1 : 0) + '|' + (it.broken ? 1 : 0) + '|' + k;
+  function frontEntry(it) { return layerEntry(it, 'front'); }
+  function layerEntry(it, layer) {
+    const k = capK(3), key = layer + '|' + it.type + '|' + it.level + '|' + (it.flip ? 1 : 0) + '|' + (it.broken ? 1 : 0) + '|' + k;
     if (_noFront.has(key)) return null;
     let e = kget(key);
     if (!e) {
-      const sf = ShopArt.sprite(it.type, it.level, 'front', it.flip, it.broken);
+      const sf = ShopArt.sprite(it.type, it.level, layer, it.flip, it.broken);
       if (sf.empty) { _noFront.add(key); return null; }
       e = kmake(key, sf.x, sf.y, sf.w, sf.h, k, g => {
-        if (k > 2) ShopArt.draw(g, it.type, { level: it.level, layer: 'front', flip: it.flip, broken: it.broken });
+        if (k > 2) ShopArt.draw(g, it.type, { level: it.level, layer, flip: it.flip, broken: it.broken });
         else g.drawImage(sf.canvas, sf.x, sf.y, sf.w, sf.h);
       });
     }
     return e;
+  }
+  // stairs and escalators: drawn after the shops and the people inside them, so they stand in front
+  function drawConns(s) {
+    for (const it of s.items) {
+      if (!World.isFrontType(it.type) || !itemVisible(it)) continue;
+      const ox = it.col * CELL, oy = -it.floor * FLOOR_H;
+      setDev();
+      const eb = layerEntry(it, 'back'); if (eb) blit(eb, ox, oy);
+      setAt(ox, oy, 1, 1);
+      ShopArt.live(c, it, T);
+      setDev();
+      const ef = layerEntry(it, 'front'); if (ef) blit(ef, ox, oy);
+    }
   }
   function itemVisible(it) {
     const ox = it.col * CELL, oy = -it.floor * FLOOR_H;
@@ -1242,7 +1256,7 @@ const Render = (() => {
     }
     // per item: live overlay -> shopkeeper -> front layer
     for (const it of s.items) {
-      if (!itemVisible(it)) continue;
+      if (!itemVisible(it) || World.isFrontType(it.type)) continue;
       const ox = it.col * CELL, oy = -it.floor * FLOOR_H;
       setAt(ox, oy, 1, 1);
       ShopArt.live(c, it, T);
@@ -1440,6 +1454,7 @@ const Render = (() => {
       if (a.depth === 1) _inside.push(a); else _corr.push(a);
     }
     for (const a of _inside) drawPerson(a, a.x, a.y - 3, (a.scale || 1) * 0.94);
+    drawConns(s);
     // litter
     const lk = capK(3);
     setDev();
@@ -1713,7 +1728,13 @@ const Render = (() => {
     for (const v of Game.visitors) { const d = hitPerson(v, w.x, w.y, pad); if (d < bd) { bd = d; best = v; } }
     if (best) return { kind: 'visitor', ref: best, floor: best.floor, col: World.colAt(best.x) };
     if (floor >= 0 && floor < s.floors && col >= 0 && col < s.cols) {
-      const it = World.itemAt(floor, col);
+      const back = World.backAt(floor, col), fr = World.frontAt(floor, col);
+      let it = back || fr;
+      if (back && fr) {   // pick the stairs when the click lands near their slope
+        const e = ShopArt.escEnds(fr), lx = w.x - fr.col * CELL, ly = w.y + floor * FLOOR_H;
+        const dx = e.x1 - e.x0, dy = e.y1 - e.y0, t = clamp(((lx - e.x0) * dx + (ly - e.y0) * dy) / (dx * dx + dy * dy), 0, 1);
+        if (Math.hypot(lx - (e.x0 + t * dx), ly - (e.y0 + t * dy)) < 24) it = fr;
+      }
       if (it) return { kind: 'item', ref: it, floor, col };
       return { kind: 'cell', ref: null, floor, col };
     }

@@ -39,7 +39,8 @@ const World = (function () {
 
   const World = {
     BROKEN_ESC_SPEED,
-    grid: [],          // grid[floor][col] -> Item | null
+    grid: [],          // grid[floor][col] -> Item | null   (shops, decor, services, elevators: the back layer)
+    front: [],         // front[floor][col] -> stairs / escalator | null  (they stand in front of the back layer)
     conns: [],         // stairs + escalators: { item, kind, lo, hi, xLo, yLo, xHi, yHi, len }
     nodes: [],         // path graph nodes: { i, floor, x, edges: [...] }
     floorNodes: [],    // node indices per floor
@@ -57,10 +58,11 @@ const World = (function () {
     BW() { return Game.s ? Game.s.cols * CELL : 0; },
     itemX(item) { return item.col * CELL; },
     itemCX(item) { return (item.col + item.w / 2) * CELL; },
-    itemAt(floor, col) {
-      const row = this.grid[floor];
-      return (row && row[col]) || null;
-    },
+    // stairs and escalators stand in front of shops: a cell can hold one of each
+    isFrontType(type) { return type === 'stairs' || type === 'escalator'; },
+    backAt(floor, col) { const row = this.grid[floor]; return (row && row[col]) || null; },
+    frontAt(floor, col) { const row = this.front[floor]; return (row && row[col]) || null; },
+    itemAt(floor, col) { return this.backAt(floor, col) || this.frontAt(floor, col); },
     // Walkable x range of a floor (the ground floor continues onto the street).
     minX(floor) { return floor === 0 ? -OUTSIDE - 60 : 10; },
     maxX(floor) { return floor === 0 ? this.BW() + OUTSIDE + 60 : this.BW() - 10; },
@@ -74,9 +76,16 @@ const World = (function () {
       if (floor < 0) return { ok: false, reason: 'Outside the building' };
       if (floor >= s.floors) return { ok: false, reason: 'That floor is not built yet' };
       if (col < 0 || col + d.w > s.cols) return { ok: false, reason: 'Outside the building' };
-      const row = this.grid[floor];
+      const back = this.grid[floor] || [], front = this.front[floor] || [];
+      const isFront = this.isFrontType(type);
       for (let c = col; c < col + d.w; c++) {
-        if (row && row[c]) return { ok: false, reason: 'That space is taken' };
+        if (isFront) {
+          if (front[c]) return { ok: false, reason: 'Stairs are already there' };
+          if (back[c] && back[c].type === 'elevator') return { ok: false, reason: 'That would block the elevator' };
+        } else {
+          if (back[c]) return { ok: false, reason: 'That space is taken' };
+          if (type === 'elevator' && front[c]) return { ok: false, reason: 'Stairs are in the way' };
+        }
       }
       if ((type === 'stairs' || type === 'escalator') && floor + 1 >= s.floors) {
         return { ok: false, reason: 'Needs a floor above to arrive on' };
@@ -139,15 +148,16 @@ const World = (function () {
       const s = Game.s;
       if (!s) return;
       const F = s.floors, C = s.cols;
-      this.grid = []; this.bins = []; this.decor = [];
-      for (let f = 0; f < F; f++) { this.grid.push(new Array(C).fill(null)); this.bins.push([]); this.decor.push([]); }
+      this.grid = []; this.front = []; this.bins = []; this.decor = [];
+      for (let f = 0; f < F; f++) { this.grid.push(new Array(C).fill(null)); this.front.push(new Array(C).fill(null)); this.bins.push([]); this.decor.push([]); }
       this.providers = {};
       this.conns = [];
       const addProv = (k, it) => { (this.providers[k] || (this.providers[k] = [])).push(it); };
       for (const it of s.items) {
         const d = ITEMS[it.type];
         if (!d || it.floor < 0 || it.floor >= F) continue;
-        for (let c = it.col; c < it.col + it.w; c++) if (c >= 0 && c < C) this.grid[it.floor][c] = it;
+        const layer = this.isFrontType(it.type) ? this.front : this.grid;
+        for (let c = it.col; c < it.col + it.w; c++) if (c >= 0 && c < C) layer[it.floor][c] = it;
         if (d.serves) for (const k in d.serves) if (d.serves[k] > 0) addProv(k, it);
         if (d.sells) addProv(d.sells, it);
         if (d.atm) addProv('atm', it);

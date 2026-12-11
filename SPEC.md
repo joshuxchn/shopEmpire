@@ -169,6 +169,7 @@ World.floorY(f)  World.cellX(col)  World.colAt(x)  World.floorAt(y)  World.BW()
 World.itemX(item) World.itemCX(item)            // left edge / centre in world px
 World.itemAt(floor, col)                         // Item | null
 World.canPlace(type, floor, col, flip)           // { ok, reason }
+World.backAt(f, c) / World.frontAt(f, c)        // stairs and escalators sit on a front layer: they may stand in front of shops (not elevators); itemAt returns back || front
 World.spotX(item, i)                             // world x of customer spot i (0..cap-1) inside a shop
 World.path(fromFloor, fromX, toFloor, toX)       // array of steps or null if unreachable
 World.reachable(floor)                           // can a visitor get from the ground floor to `floor`?
