@@ -1563,31 +1563,32 @@ const Art = (() => {
   // VEHICLES — side view, facing +x, wheels' bottom centre at (0,0)
   // ============================================================
   const CAR_COLS = ['#e84855', '#ff8c42', '#ffd23f', '#5cc46b', '#2ec4b6', '#3d8bd9', '#5b6ee1', '#9d4edd', '#ff7eb6', '#f4f1ea', '#8d99ae', '#4a4e69'];
-  // body / glass outlines per car type; wheels at xr / xf, driver head at (dx, dy), p: pillar x positions
+  // body / glass outlines per car type; wheels at xr / xf, body from x0 to x1, driver head at (dx, dy),
+  // p: pillar x positions, seam: door seam x, mx: wing mirror x
   const CARS = {
     sedan: {
       body: 'M-41 -9 L-41 -17 Q-41 -21 -37 -21.5 L-27 -22.5 L-19.4 -32.4 Q-18.2 -34 -15.4 -34 L6 -34 Q9 -34 11 -32 L20 -22.5 L36 -20.5 Q42 -19.5 42 -14 L42 -9 Q42 -5.5 38 -5.5 L-37 -5.5 Q-41 -5.5 -41 -9 Z',
-      glass: 'M-24.4 -23 L-17.6 -31.6 L7.4 -31.6 L16.4 -23 Z', p: [-4.4], xr: -26, xf: 27, dx: 5, dy: -26.6, seam: -4.4,
+      glass: 'M-24.4 -23 L-17.6 -31.6 L7.4 -31.6 L16.4 -23 Z', p: [-4.4], xr: -26, xf: 27, dx: 5, dy: -26.6, seam: -4.4, x0: -41, x1: 42, mx: 18,
     },
     hatch: {
       body: 'M-40 -9 L-40 -19 Q-40 -22 -38.2 -24 L-31.2 -32.5 Q-30 -34 -27 -34 L6 -34 Q9 -34 11 -32 L20.4 -22.5 L36 -20.5 Q42 -19.5 42 -14 L42 -9 Q42 -5.5 38 -5.5 L-36 -5.5 Q-40 -5.5 -40 -9 Z',
-      glass: 'M-35.4 -23.4 L-28.8 -31.6 L7.4 -31.6 L16.6 -23 L-35.2 -23 Z', p: [-12], xr: -25, xf: 27, dx: 5, dy: -26.6, seam: -12,
+      glass: 'M-35.4 -23.4 L-28.8 -31.6 L7.4 -31.6 L16.6 -23 L-35.2 -23 Z', p: [-12], xr: -25, xf: 27, dx: 5, dy: -26.6, seam: -12, x0: -40, x1: 42, mx: 18,
     },
     wagon: {
       body: 'M-41 -9 L-41 -22 L-38.6 -32 Q-38 -34 -35 -34 L5 -34 Q8 -34 10 -32 L19.6 -22.5 L36 -20.5 Q42 -19.5 42 -14 L42 -9 Q42 -5.5 38 -5.5 L-37 -5.5 Q-41 -5.5 -41 -9 Z',
-      glass: 'M-38 -23 L-36 -31.6 L6.6 -31.6 L16 -23 Z', p: [-22, -5.4], xr: -26, xf: 27, dx: 4.6, dy: -26.6, seam: -5.4, rack: true,
+      glass: 'M-38 -23 L-36 -31.6 L6.6 -31.6 L16 -23 Z', p: [-22, -5.4], xr: -26, xf: 27, dx: 4.6, dy: -26.6, seam: -5.4, x0: -41, x1: 42, mx: 18, rack: true,
     },
     van: {
       body: 'M-41 -9 L-41 -35 Q-41 -39 -37 -39 L22 -39 Q26 -39 28.4 -36 L37 -25 Q42 -23 42 -17 L42 -9 Q42 -5.5 38 -5.5 L-37 -5.5 Q-41 -5.5 -41 -9 Z',
-      glass: 'M14 -36 L22.4 -36 Q24.4 -36 26 -34 L33.4 -24.6 L14 -24.6 Z', p: [], xr: -26, xf: 27, dx: 21.4, dy: -29.4, seam: 12, van: true,
+      glass: 'M14 -36 L22.4 -36 Q24.4 -36 26 -34 L33.4 -24.6 L14 -24.6 Z', p: [], xr: -26, xf: 27, dx: 21.4, dy: -29.4, seam: 12, x0: -41, x1: 42, mx: 33, van: true,
     },
     pickup: {
       body: 'M-41 -9 L-41 -22 Q-41 -23.6 -39.4 -23.6 L-8 -23.6 L-8 -31 Q-8 -34 -5 -34 L10 -34 Q13 -34 15 -32 L22 -22.5 L36 -20.5 Q42 -19.5 42 -14 L42 -9 Q42 -5.5 38 -5.5 L-37 -5.5 Q-41 -5.5 -41 -9 Z',
-      glass: 'M-5.2 -23.6 L-5.2 -31.6 L11 -31.6 L18.6 -23.6 Z', p: [], xr: -26, xf: 27, dx: 6.4, dy: -27, seam: -8, bed: true,
+      glass: 'M-5.2 -23.6 L-5.2 -31.6 L11 -31.6 L18.6 -23.6 Z', p: [], xr: -26, xf: 27, dx: 6.4, dy: -27, seam: -8, x0: -41, x1: 42, mx: 20, bed: true,
     },
     bug: {
       body: 'M-39 -9 L-39 -15 Q-39 -20 -34 -21.6 Q-28 -35 -8 -35 Q10 -35 18.4 -23.6 L32 -21 Q40 -19.6 40 -14 L40 -9 Q40 -5.5 36 -5.5 L-35 -5.5 Q-39 -5.5 -39 -9 Z',
-      glass: 'M-27.4 -23 Q-22 -32.6 -8 -32.6 Q7 -32.6 14.4 -23 Z', p: [-7], xr: -24, xf: 25, dx: 3, dy: -26.8, seam: -7,
+      glass: 'M-27.4 -23 Q-22 -32.6 -8 -32.6 Q7 -32.6 14.4 -23 Z', p: [-7], xr: -24, xf: 25, dx: 3, dy: -26.8, seam: -7, x0: -39, x1: 40, mx: 15.6,
     },
   };
   function makeCar() {
@@ -1647,12 +1648,12 @@ const Art = (() => {
     c.beginPath(); c.moveTo(D.seam, D.van ? -36 : -22.6); c.lineTo(D.seam, -10.4); ink(c, 0.9, dk(col));
     c.fillStyle = INK; c.fillRect(D.seam + 2.4, -19, 3.4, 1.3);
     // lights, bumpers, mirror
-    const fx = L.type === 'bug' ? -2 : 0;
-    rr(c, 36.6 + fx, -10.8, 6.6, 4.4, 1.8); fs(c, K.steel, 1.1);
-    rr(c, -43 - fx * -0.5 + (L.type === 'bug' ? 2 : L.type === 'hatch' ? 1 : 0), -10.8, 6.6, 4.4, 1.8); fs(c, K.steel, 1.1);
-    c.beginPath(); c.ellipse(39.6 + fx, D.van ? -18 : -15.6, 1.9, 2.7, 0, 0, TAU); fs(c, '#fff3b0', 1);
-    rr(c, (L.type === 'bug' ? -39.6 : L.type === 'hatch' ? -40.6 : -41.6), D.van ? -22 : -18.4, 2.4, 4.6, 1); fs(c, K.red, 1);
-    c.beginPath(); c.ellipse(D.van ? 33 : L.type === 'bug' ? 15.6 : 18, D.van ? -25.6 : -23.6, 1.9, 1.4, 0, 0, TAU); fs(c, col, 1);
+    const x1 = D.x1, x0 = D.x0;                                              // front and rear end of the body
+    rr(c, x1 - 5.4, -10.8, 6.6, 4.4, 1.8); fs(c, K.steel, 1.1);                // bumpers
+    rr(c, x0 - 1.2, -10.8, 6.6, 4.4, 1.8); fs(c, K.steel, 1.1);
+    c.beginPath(); c.ellipse(x1 - 2.4, D.van ? -18 : -15.6, 1.9, 2.7, 0, 0, TAU); fs(c, '#fff3b0', 1);   // headlight
+    rr(c, x0 - 0.6, D.van ? -22 : -18.4, 2.4, 4.6, 1); fs(c, K.red, 1);        // tail light
+    c.beginPath(); c.ellipse(D.mx, D.van ? -25.6 : -23.6, 1.9, 1.4, 0, 0, TAU); fs(c, col, 1);          // wing mirror
     // wheels
     c.beginPath(); c.arc(D.xr, -7.6, 9.6, PI, TAU); c.arc(D.xf, -7.6, 9.6, PI, TAU); c.fillStyle = K.night; c.fill();
     wheel(c, D.xr, 7.6, rot); wheel(c, D.xf, 7.6, rot);
