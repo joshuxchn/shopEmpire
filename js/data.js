@@ -26,7 +26,8 @@ const TUNE = {
   ARR_BASE: 3,                     // arrivals per game hour at 0 popularity
   ARR_PER_POP: 0.45,               // extra arrivals per game hour per popularity point
   BUS_SHARE: 0.3,                  // share of arrivals that come by bus
-  MAX_VIS_BASE: 30, MAX_VIS_PER_CELL: 0.9,
+  MAX_VIS_BASE: 10, MAX_VIS_PER_CELL: 0.3,
+  SPEND_MULT: 1.6,                 // fewer, richer visitors: prices and wallets both scale by this
   THIEF_RATE: 0.04, THIEF_MIN_POP: 15,
   GUARD_DETER: 180,                // guard within this many px prevents a theft
   GUARD_CATCH: 14,
@@ -233,7 +234,7 @@ const LEVELS = [
     objectives: [{ type: 'shops', target: 6 }, { type: 'pop', target: 30 }, { type: 'dayIncome', target: 2500 }] },
   { key: 'harbor',  name: 'Harbor Point',  theme: 'harbor', cols: 26, maxFloors: 5,  money: 14000, par: 12,
     blurb: 'Sea air and day-trippers. Build upward.',
-    objectives: [{ type: 'floors', target: 3 }, { type: 'pop', target: 50 }, { type: 'dayVisitors', target: 180 }] },
+    objectives: [{ type: 'floors', target: 3 }, { type: 'pop', target: 50 }, { type: 'dayVisitors', target: 80 }] },
   { key: 'mesa',    name: 'Sunset Mesa',   theme: 'desert', cols: 30, maxFloors: 6,  money: 18000, par: 16,
     blurb: 'A hot highway stop. Thirsty travellers, long days.',
     objectives: [{ type: 'shops', target: 15 }, { type: 'pop', target: 65 }, { type: 'dayIncome', target: 9000 }] },
@@ -242,7 +243,7 @@ const LEVELS = [
     objectives: [{ type: 'floors', target: 6 }, { type: 'pop', target: 78 }, { type: 'cash', target: 80000 }] },
   { key: 'neon',    name: 'Neon Bay',      theme: 'city',   cols: 36, maxFloors: 10, money: 30000, par: 25,
     blurb: 'The big city. Go tall or go home.',
-    objectives: [{ type: 'pop', target: 92 }, { type: 'dayIncome', target: 25000 }, { type: 'dayVisitors', target: 420 }] },
+    objectives: [{ type: 'pop', target: 92 }, { type: 'dayIncome', target: 25000 }, { type: 'dayVisitors', target: 170 }] },
 ];
 // Free play: everything unlocked, no objectives.
 const SANDBOX = { key: 'sandbox', name: 'Free Build', theme: 'meadow', cols: 36, maxFloors: 10, money: 250000, par: 0,

@@ -851,7 +851,7 @@ const Game = (function () {
       const d = ITEMS[item.type];
       if (!d || !d.price) return 0;
       const pol = item.policy < 0 ? 0.8 : item.policy > 0 ? 1.25 : 1;
-      return Math.max(1, Math.round(d.price * (1 + 0.25 * (item.level - 1)) * pol));
+      return Math.max(1, Math.round(d.price * TUNE.SPEND_MULT * (1 + 0.25 * (item.level - 1)) * pol));
     },
     capOf(item) {
       const d = ITEMS[item.type];

@@ -318,7 +318,7 @@ const { Agent, Visitor, Staff } = (function () {
       this.patience = T.patience;
       this.stairsMult = type === 'senior' ? 1.8 : 1;
       // a mall people talk about draws bigger spenders
-      this.cash = Math.round(rand(T.budget[0], T.budget[1]) * (ev.budget || 1) * (AG.BUDGET_BASE + AG.BUDGET_PER_POP * Game.s.popularity));
+      this.cash = Math.round(rand(T.budget[0], T.budget[1]) * TUNE.SPEND_MULT * (ev.budget || 1) * (AG.BUDGET_BASE + AG.BUDGET_PER_POP * Game.s.popularity));
       this.needs = {
         hunger: rand(12, 72), thirst: rand(18, 74), bladder: rand(4, 55),
         fun: rand(22, 72), energy: rand(4, 44),
@@ -541,7 +541,7 @@ const { Agent, Visitor, Staff } = (function () {
       const costs = World.costsFrom(this.floor, this.x, this.pathOpts());
 
       // nearly broke but still shopping: top up first
-      if (this.cash < 14 && this.wishes.length && this.atmUses < 2 && chance(0.8)) {
+      if (this.cash < 14 * TUNE.SPEND_MULT && this.wishes.length && this.atmUses < 2 && chance(0.8)) {
         const atm = this.chooseAtm(costs);
         if (atm) return this.head(atm, 'atm');
       }
@@ -819,7 +819,7 @@ const { Agent, Visitor, Staff } = (function () {
       if (d.cat === 'shop' && this.bags < 3) this.bags++;
       let m;
       if (d.atm) {
-        this.cash += Math.round(rand(40, 120) * this.atmScale);
+        this.cash += Math.round(rand(40, 120) * TUNE.SPEND_MULT * this.atmScale);
         this.atmUses++;
         m = 1;
       } else if (isBusiness(it.type)) {

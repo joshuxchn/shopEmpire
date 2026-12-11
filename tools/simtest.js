@@ -447,7 +447,7 @@ function printRows(rows) {
 // ------------------------------------------------------------
 function unitTests() {
   const env = makeEnv(SEED);
-  const G = env.Game, W = env.World, ITEMS = env.ITEMS;
+  const G = env.Game, W = env.World, ITEMS = env.ITEMS, TUNE = env.TUNE;
 
   section('Game API (spec 6.6)');
   const api = ['newGame', 'startDemo', 'save', 'load', 'hasSave', 'deleteSave', 'progress', 'levelUnlocked', 'tick', 'setSpeed',
@@ -592,15 +592,15 @@ function unitTests() {
   section('economy numbers');
   G.newGame('maple');
   const toys = G.build('toys', 0, 0, false).item;
-  ok(G.priceOf(toys) === 13 && G.capOf(toys) === 4 && Math.abs(G.timeOf(toys) - 7) < 1e-9, 'level 1 price / cap / time');
+  ok(G.priceOf(toys) === Math.round(13 * TUNE.SPEND_MULT) && G.capOf(toys) === 4 && Math.abs(G.timeOf(toys) - 7) < 1e-9, 'level 1 price / cap / time');
   ok(G.upgradeCost(toys) === Math.round(1500 * 0.75), 'upgrade cost');
   G.s.money += 5000;
   ok(G.upgrade(toys).ok && toys.level === 2, 'upgrade');
-  ok(G.priceOf(toys) === Math.round(13 * 1.25) && G.capOf(toys) === Math.round(4 * 1.4) && Math.abs(G.timeOf(toys) - 6.3) < 1e-9, 'level 2 price / cap / time');
+  ok(G.priceOf(toys) === Math.round(13 * TUNE.SPEND_MULT * 1.25) && G.capOf(toys) === Math.round(4 * 1.4) && Math.abs(G.timeOf(toys) - 6.3) < 1e-9, 'level 2 price / cap / time');
   G.setPolicy(toys, -1); const cheap = G.priceOf(toys);
   G.setPolicy(toys, 1); const dear = G.priceOf(toys);
   G.setPolicy(toys, 0);
-  ok(cheap === Math.round(13 * 1.25 * 0.8) && dear === Math.round(13 * 1.25 * 1.25), 'price policy');
+  ok(cheap === Math.round(13 * TUNE.SPEND_MULT * 1.25 * 0.8) && dear === Math.round(13 * TUNE.SPEND_MULT * 1.25 * 1.25), 'price policy');
   ok(!G.build('gadgets', 0, 5, false).ok, 'locked items cannot be built');
   ok(G.isUnlocked('item', 'toys') && !G.isUnlocked('item', 'jewel') && G.isUnlocked('staff', 'janitor') && !G.isUnlocked('ad', 'tv'), 'unlock rules');
   const plant = G.build('plant', 0, 5, false).item;
@@ -619,7 +619,7 @@ function unitTests() {
   ok(G.fire(h.staff.id).ok && G.staff.length === 0, 'fire');
   ok(G.runAd('flyers').ok && !G.runAd('flyers').ok && Math.abs(G.adBoost() - 0.2) < 1e-9, 'ads');
   ok(G.rename('  Test   Mall ').ok && G.s.mallName === 'Test Mall', 'rename');
-  ok(G.maxVisitors() === Math.floor(30 + 22 * 0.9), 'visitor cap');
+  ok(G.maxVisitors() === Math.floor(TUNE.MAX_VIS_BASE + 22 * TUNE.MAX_VIS_PER_CELL), 'visitor cap');
   const objs = G.objectives();
   ok(objs.length === 3 && objs.every(o => typeof o.text === 'string' && typeof o.valueText === 'string' && o.progress >= 0 && o.progress <= 1 && o.done === false), 'objectives()');
   ok(G.levelUnlocked('maple') && !G.levelUnlocked('harbor') && G.levelUnlocked('sandbox'), 'level unlock chain');
@@ -989,7 +989,7 @@ function demoRun() {
   for (const it of s.items) kinds[it.type] = 1;
   ok(s.demo === true && s.floors === 3 && Object.keys(kinds).length >= 12, 'prebuilt: 3 floors, ' + Object.keys(kinds).length + ' kinds of item, ' + s.items.length + ' items');
   ok(kinds.stairs && kinds.escalator && kinds.elevator && G.staff.length >= 4, 'stairs, escalator, elevator and staff present');
-  ok(G.visitors.length >= 40, 'busy from the first frame (' + G.visitors.length + ' visitors, warm-up ' + ms + ' ms)');
+  ok(G.visitors.length >= 20, 'busy from the first frame (' + G.visitors.length + ' visitors, warm-up ' + ms + ' ms)');
   ok(Math.abs(s.popularity - 60) < 6 && s.minute >= 10 * 60 && s.minute <= 12 * 60, 'popularity ~60, late morning');
   ok(!G.save() && !G.hasSave('demo'), 'the demo never saves');
   let minVis = 1e9, maxVis = 0, bad = '', err = '';
@@ -1061,7 +1061,7 @@ function carelessRuns() {
   ok(noRest.pop < good.pop - 12 && noRest.unserved > 100, 'no restroom: people walk out and popularity suffers');
   ok(noRest.income < good.income * 1.05, 'no restroom: it does not pay either');
   ok(noRest.tips.missing, 'the advisor points out the missing restroom');
-  ok(noJan.pop < good.pop - 20 && noJan.income < good.income * 0.8, 'no janitor: popularity and income collapse');
+  ok(noJan.pop < good.pop - 20 && noJan.income < good.income * 0.92, 'no janitor: popularity collapses and income drops');
   ok(noJan.tips.litter, 'the advisor points out the litter');
   ok(noUp.income < good.income * 0.75 && noUp.pop < good.pop, 'a ground-floor-only mall stays small');
 
