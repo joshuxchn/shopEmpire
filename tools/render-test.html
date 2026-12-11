@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Topfloor — render test (js/render.js)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #222; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #info { position: fixed; left: 8px; bottom: 8px; font: 12px/1.3 "Trebuchet MS", system-ui, sans-serif; color: #fff7e6;
+          background: rgba(59,47,69,0.75); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="info"></div>
+<!-- every script except ui.js and main.js -->
+<script src="../js/util.js"></script>
+<script src="../js/data.js"></script>
+<script src="../js/gfx.js"></script>
+<script src="../js/art.js"></script>
+<script src="../js/shopart.js"></script>
+<script src="../js/world.js"></script>
+<script src="../js/agents.js"></script>
+<script src="../js/sim.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/render.js"></script>
+<script>
+'use strict';
+// URL params:
+//   level=<key>   start Game.newGame(key) and auto-furnish it (default: Game.startDemo())
+//   theme=meadow|harbor|desert|snow|city   override the theme      hour=13.5   set the clock
+//   weather=clear|rain|snow   zoom=1   cx=..&cy=..   camera centre (world px)
+//   ghost=type,floor,col[,flip]   select=item:<type> | visitor | staff | litter
+//   sim=<seconds>   simulate this many seconds fast before the first frame
+//   speed=0|1|2|4   cinematic=1   crowd=<n>  extra visitors   floors=<n> cols=<n>  bigger demo mall
+//   break=<type>  mark the first item of that type broken      freeze=1  stop the clock (speed 0)
+const Q = new URLSearchParams(location.search);
+const num = (k, d) => (Q.get(k) !== null && Q.get(k) !== '' ? +Q.get(k) : d);
+const cv = document.getElementById('cv'), info = document.getElementById('info');
+const errors = [];
+window.addEventListener('error', e => errors.push(String(e.message)));
+
+function furnish(cols, floors) {
+  // extend the demo layout to a bigger building by repeating rows
+  const s = Game.s;
+  const base = s.items.slice();
+  s.cols = cols; s.floors = floors; s.maxFloors = Math.max(s.maxFloors, floors + 1);
+  for (let f = 0; f < floors; f++) {
+    for (const it of base) {
+      for (let off = 0; off + it.col + it.w <= cols; off += 24) {
+        const nf = f, ncol = it.col + off;
+        if (nf < 3 && off === 0) continue;
+        if (it.type === 'elevator' && off) continue;
+        if (it.floor !== (f % 3)) continue;
+        if ((it.type === 'stairs' || it.type === 'escalator') && nf + 1 >= floors) continue;
+        if (World.grid[nf] && World.grid[nf][ncol]) continue;
+        s.items.push(Game._makeItem({ id: uid(), type: it.type, floor: nf, col: ncol, w: it.w, level: it.level, flip: it.flip }));
+      }
+    }
+  }
+  World.rebuild();
+}
+
+function setup() {
+  const lvl = Q.get('level');
+  if (lvl && lvl !== 'demo') {
+    Game.newGame(lvl);
+    const s = Game.s;
+    s.money = 1e6;
+    s.sandbox = true;
+    // a small furnished start so there is something to look at
+    const plan = [['restroom', 0, 0], ['cafe', 0, 3], ['toys', 0, 7], ['stairs', 0, 11], ['burger', 0, 15], ['plant', 0, 20], ['bin', 0, 21]];
+    for (const p of plan) Game.build(p[0], p[1], p[2], false);
+  } else {
+    Game.startDemo();
+  }
+  const s = Game.s;
+  if (Q.get('cols') || Q.get('floors')) furnish(num('cols', s.cols), num('floors', s.floors));
+  if (Q.get('theme')) s.theme = Q.get('theme');
+  if (Q.get('weather')) s.weather = Q.get('weather');
+  if (Q.get('hour') !== null) s.minute = num('hour', 12) * 60;
+  if (Q.get('break')) { const it = s.items.find(i => i.type === Q.get('break')); if (it) { it.broken = true; World.invalidate(); } }
+  const crowd = num('crowd', 0);
+  for (let i = 0; i < crowd; i++) {
+    const v = Game._spawnVisitor(Math.random() < 0.5 ? -1 : 1);
+    // scatter them over the floors so the picture is busy right away
+    if (v && s.floors > 1 && Math.random() < 0.85) { const f = randInt(0, s.floors - 1); v.floor = f; v.y = World.floorY(f); v.x = rand(30, s.cols * CELL - 30); if (v.route) v.route = null; }
+  }
+  const simSecs = num('sim', 0);
+  if (simSecs > 0) { const hour = s.minute; for (let t = 0; t < simSecs; t += 0.1) Game.tick(0.1); if (Q.get('hour') !== null) s.minute = hour; }
+  Render.init(cv);
+  if (Q.get('zoom')) { Render.cam.zoom = num('zoom', 1); }
+  if (Q.get('cx') !== null) Render.cam.x = num('cx', 0);
+  if (Q.get('cy') !== null) Render.cam.y = num('cy', -150);
+  if (Q.get('ghost')) {
+    const g = Q.get('ghost').split(',');
+    Render.ghost = { type: g[0], floor: +g[1], col: +g[2], flip: g[3] === '1' };
+  }
+  const sel = Q.get('select');
+  if (sel) {
+    const [kind, type] = sel.split(':');
+    if (kind === 'item') { const it = s.items.find(i => i.type === type); if (it) Render.selected = { kind: 'item', ref: it }; }
+    else if (kind === 'visitor') { const v = Game.visitors.find(v => !v.hidden && v.floor === 0 && v.x > 0); if (v) Render.selected = { kind: 'visitor', ref: v }; }
+    else if (kind === 'staff') { const a = Game.staff[0]; if (a) Render.selected = { kind: 'staff', ref: a }; }
+  }
+  Render.cinematic = Q.get('cinematic') === '1';
+  Game.setSpeed(Q.get('freeze') === '1' ? 0 : num('speed', 1));
+}
+
+let last = performance.now(), frames = 0, lastInfo = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const fixedHour = Q.get('hour') !== null && Q.get('freeze') !== '1' && Q.get('keephour') === '1';
+  Game.tick(dt);
+  if (fixedHour) Game.s.minute = num('hour', 12) * 60;
+  Render.draw(dt);
+  frames++;
+  if (now - lastInfo > 500) {
+    lastInfo = now;
+    info.textContent = 'draw ' + Render.stats.avg.toFixed(2) + ' ms  |  agents ' + (Game.visitors.length + Game.staff.length) +
+      '  |  zoom ' + Render.cam.zoom.toFixed(2) + '  |  ' + fmtClock(Game.s.minute) + '  ' + Game.s.theme + ' ' + Game.s.weather + (errors.length ? '  |  ERR ' + errors[0] : '');
+  }
+  requestAnimationFrame(frame);
+}
+
+// helpers for scripted tests
+window.RT = {
+  errors,
+  setHour(h) { Game.s.minute = h * 60; },
+  tick(seconds, step) { step = step || 0.1; for (let t = 0; t < seconds; t += step) Game.tick(step); },
+  // time n frames of Render.draw synchronously; returns average / max ms
+  perf(n) {
+    n = n || 120; let sum = 0, max = 0;
+    for (let i = 0; i < n; i++) { Game.tick(1 / 60); const t0 = performance.now(); Render.draw(1 / 60); const ms = performance.now() - t0; sum += ms; if (ms > max) max = ms; }
+    return { avg: sum / n, max, agents: Game.visitors.length + Game.staff.length };
+  },
+  pickAt(x, y) { const p = Render.pick(x, y); return { kind: p.kind, floor: p.floor, col: p.col, type: p.ref && p.ref.type }; },
+};
+
+// interactive: drag to pan, wheel to zoom, click to select, F to fit, G toggles ghost flip
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY; Render.pan(dx, dy); }
+  if (Render.ghost) { const p = Render.pick(e.clientX, e.clientY); Render.ghost.floor = p.floor; Render.ghost.col = p.col - Math.floor((ITEMS[Render.ghost.type].w - 1) / 2); }
+});
+cv.addEventListener('pointerup', e => {
+  if (drag && drag.moved < 5) {
+    const p = Render.pick(e.clientX, e.clientY);
+    Render.selected = p.ref ? { kind: p.kind, ref: p.ref } : null;
+    console.log('pick', p.kind, p.floor, p.col, p.ref && (p.ref.type || p.ref.kind));
+  }
+  drag = null;
+});
+cv.addEventListener('wheel', e => { e.preventDefault(); Render.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+window.addEventListener('keydown', e => {
+  if (e.key === 'f') Render.fit();
+  if (e.key === 'r' && Render.ghost) Render.ghost.flip = !Render.ghost.flip;
+  if (e.key === 'c') Render.cinematic = !Render.cinematic;
+});
+
+setup();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
