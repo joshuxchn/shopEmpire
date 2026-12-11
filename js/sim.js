@@ -25,8 +25,8 @@
 //   * 'change' is emitted for player actions and discrete state changes (unlocks, breakdowns, day end,
 //     opening / closing ...), NOT for every sale: poll money, popularity, clock and visitor counts per frame.
 //   * In demo mode only 'change' is ever emitted (no toasts, tips, reports or sounds).
-//   * fx: { kind, x, y, text, color, t, life } in world px; floating kinds (money, text, heart, star, smoke)
-//     already drift upwards a little while they age.
+//   * fx: { kind, x, y, text, color, t, life } in world px; they age in REAL seconds (also while paused) and
+//     floating kinds (money, text, heart, star, smoke) already drift upwards a little as they age.
 //   * bubble.t on agents counts DOWN in seconds; the sim clears the bubble at 0.
 // ============================================================
 
@@ -398,10 +398,24 @@ const Game = (function () {
 
     tick(realDt) {
       const s = this.s;
-      if (!s || s.bankrupt || !(realDt > 0) || !(this.speed > 0)) return;
-      const dt = Math.min(realDt, 0.25) * this.speed;
+      if (!s || !(realDt > 0)) return;
+      realDt = Math.min(realDt, 0.25);
+      this._tickFx(realDt);                    // floaters live in real time, even while paused
+      if (s.bankrupt || !(this.speed > 0)) return;
+      const dt = realDt * this.speed;
       const n = Math.max(1, Math.ceil(dt / SIM.STEP)), h = dt / n;
       for (let i = 0; i < n && !s.bankrupt && this.s === s; i++) this._step(h);
+    },
+
+    _tickFx(dt) {
+      const fx = this.fx;
+      for (let i = fx.length - 1; i >= 0; i--) {
+        const f = fx[i];
+        f.t += dt;
+        const up = FX_FLOAT[f.kind];
+        if (up) f.y -= up * dt;
+        if (f.t > f.life) fx.splice(i, 1);
+      }
     },
 
     _step(dt) {
@@ -451,16 +465,6 @@ const Game = (function () {
       if (!s.demo) {
         this._tipT -= dt;
         if (this._tipT <= 0) { this._tipT = 3; this._tips(); }
-      }
-
-      // ---- fx ----
-      const fx = this.fx;
-      for (let i = fx.length - 1; i >= 0; i--) {
-        const f = fx[i];
-        f.t += dt;
-        const up = FX_FLOAT[f.kind];
-        if (up) f.y -= up * dt;
-        if (f.t > f.life) fx.splice(i, 1);
       }
     },
 

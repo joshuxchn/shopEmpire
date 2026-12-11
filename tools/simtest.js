@@ -847,6 +847,18 @@ function unitTests() {
     const m0 = g.s.money;
     ok(g.repair(vend).ok && !vend.broken && g.s.money === m0 - cost && !g.repair(vend).ok, 'paying for an instant repair');
     ok(sanity(e).length === 0, 'state is sane afterwards');
+    // floaters: world positions, real-time ageing (also while paused)
+    g.setSpeed(0);
+    g.fx.length = 0;
+    const up = g.upgrade(cafe);
+    const kinds = g.fx.map(f => f.kind).join(',');
+    ok(up.ok && g.fx.length >= 2 && g.fx.every(f => isFinite(f.x) && isFinite(f.y) && f.t === 0 && f.life > 0 && typeof f.text === 'string' && typeof f.color === 'string'),
+      'actions push fx with world positions (' + kinds + ')');
+    const y0 = g.fx[0].y, min0 = g.s.minute;
+    for (let i = 0; i < 10; i++) g.tick(0.05);
+    ok(g.s.minute === min0 && g.fx.length && g.fx[0].t > 0.4 && g.fx[0].y <= y0, 'paused: the clock stands still but floaters keep ageing');
+    for (let i = 0; i < 60; i++) g.tick(0.05);
+    ok(g.fx.length === 0, 'floaters disappear when their life is over');
   }
 
   section('thieves and guards');
