@@ -2194,7 +2194,7 @@ const ShopArt = (() => {
       dome(c, kx, -64, 20, 12, -1, '#c1272d', 1.2);
       dome(c, kx, -64.5, 14, 8, -1, GOLD, 0.9);
       star(c, kx, -68.5, 3.2, CREAM, 0.8);
-      c.fillStyle = Gfx.lin(c, 0, -58, 0, -26, [[0, '#6a3a24'], [1, '#3a1c12']]); c.fillRect(kx - 14, -58, 28, 32);
+      c.fillStyle = Gfx.lin(c, 0, -58, 0, -20, [[0, '#6a3a24'], [1, '#3a1c12']]); c.fillRect(kx - 14, -58, 28, 38);
       glow(c, kx, -52, 14, LAMP, 0.6); ci(c, kx, -55.5, 1.8, '#fff3b0', 0.7);
       bx(c, kx - 13, -86, 26, 12, '#2b0a0e', 2, 1); tx(c, 'OPEN', kx, -79.8, 6, '#ffd23f', 700);
       ln(c, [kx - 8, -74, kx - 8, -70], INK, 0.8); ln(c, [kx + 8, -74, kx + 8, -70], INK, 0.8);
@@ -2230,15 +2230,15 @@ const ShopArt = (() => {
     hang(c, e) { if (e.L >= 3) { lamp(c, 70, 10, 'spot', GOLD); lamp(c, 182, 10, 'spot', GOLD); } },
     front(c, e) {
       const kx = e.kx;
-      c.fillStyle = al('#cdeefa', 0.2); c.fillRect(kx - 14, -58, 28, 32);
-      shine(c, kx - 14, -58, 28, 32, 0.2);
-      c.strokeStyle = GOLD; c.lineWidth = 1.6; c.strokeRect(kx - 14, -58, 28, 32);
-      ci(c, kx, -33, 2.6, null, 1, GOLD_D);
+      c.fillStyle = al('#cdeefa', 0.16); c.fillRect(kx - 14, -58, 28, 38);
+      shine(c, kx - 14, -58, 28, 38, 0.16);
+      c.strokeStyle = GOLD; c.lineWidth = 1.6; c.strokeRect(kx - 14, -58, 28, 38);
+      ci(c, kx + 9, -25, 2.2, null, 1, GOLD_D);
       bx(c, kx - 21, -64, 7, 58, '#c1272d', [2, 0, 0, 2], 1.2); bx(c, kx + 14, -64, 7, 58, '#c1272d', [0, 2, 2, 0], 1.2);
-      bx(c, kx - 22, -24, 44, 24, '#a51d24', [2, 2, 0, 0], 1.3);
-      bx(c, kx - 19, -27, 38, 3.6, GOLD_L, 1.2, 1.1);
-      bx(c, kx - 14, -18, 28, 9, GOLD, 1.5, 1);
-      tx(c, 'TICKETS', kx, -13.3, 5.6, '#5a1018', 700);
+      bx(c, kx - 22, -18, 44, 18, '#a51d24', [2, 2, 0, 0], 1.3);
+      bx(c, kx - 19, -21, 38, 3.6, GOLD_L, 1.2, 1.1);
+      bx(c, kx - 14, -14, 28, 9, GOLD, 1.5, 1);
+      tx(c, 'TICKETS', kx, -9.3, 5.6, '#5a1018', 700);
     },
     live(c, e, t) {
       const k = Math.floor(t * 7) % 3;
