@@ -267,15 +267,16 @@ const Render = (() => {
         const cols = ['#f28b6b', '#3fb6a8', '#f2c14e', '#6fa8dc', '#f6efe2', '#e86a8a', '#8fc07a'];
         let x = 20;
         while (x < PW - 60) {
+          if (rnd() < 0.3) { x += 90 + rnd() * 150; continue; }   // open quay: the sea shows through
           if (rnd() < 0.18) {   // a moored boat mast
             g.strokeStyle = '#6b5b4b'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 20, -14); g.lineTo(x + 20, -100); g.stroke();
             g.strokeStyle = '#6b5b4b'; g.lineWidth = 1; g.beginPath(); g.moveTo(x + 20, -96); g.lineTo(x + 2, -16); g.moveTo(x + 20, -96); g.lineTo(x + 46, -16); g.stroke();
             g.fillStyle = '#f2ead8'; g.fillRect(x + 12, -60, 16, 4);
             x += 50; continue;
           }
-          const n = 2 + ((rnd() * 4) | 0);
+          const n = 2 + ((rnd() * 3) | 0);
           for (let k = 0; k < n; k++) {
-            const w = 28 + rnd() * 14, h = 50 + rnd() * 46, col = cols[(rnd() * cols.length) | 0];
+            const w = 28 + rnd() * 14, h = 40 + rnd() * 40, col = cols[(rnd() * cols.length) | 0];
             g.fillStyle = col; g.fillRect(x, -14 - h, w, h);
             g.beginPath(); g.moveTo(x, -14 - h); g.lineTo(x + w / 2, -14 - h - 16); g.lineTo(x + w, -14 - h); g.fillStyle = sd(col, -0.25); g.fill();
             g.fillStyle = sd(col, -0.12); g.fillRect(x + w - 3, -14 - h, 3, h);
@@ -676,7 +677,7 @@ const Render = (() => {
     const more = s && s.floors < s.maxFloors ? FLOOR_H * 0.6 : 0;
     return {
       l: -OUTSIDE + 60 - m.left / z, r: BW + OUTSIDE - 60 + m.right / z,
-      t: roofY() - 120 - more - m.top / z, b: 150 + m.bottom / z,
+      t: roofY() - 140 - more - m.top / z, b: 118 + m.bottom / z,
     };
   }
   function clampCam() {
@@ -685,9 +686,9 @@ const Render = (() => {
     if (!isFinite(cam.x)) cam.x = 0;
     if (!isFinite(cam.y)) cam.y = -150;
     const b = camBounds(), hw = W / 2 / cam.zoom, hh = H / 2 / cam.zoom;
-    const xl = Math.min(b.l + hw, b.r - hw), xr = Math.max(b.l + hw, b.r - hw);
-    const yt = Math.min(b.t + hh, b.b - hh), yb = Math.max(b.t + hh, b.b - hh);
-    cam.x = clamp(cam.x, xl, xr); cam.y = clamp(cam.y, yt, yb);
+    // a view larger than the scene is centred horizontally and keeps the ground low on screen
+    if (b.l + hw > b.r - hw) cam.x = (b.l + b.r) / 2; else cam.x = clamp(cam.x, b.l + hw, b.r - hw);
+    if (b.t + hh > b.b - hh) cam.y = b.b - hh; else cam.y = clamp(cam.y, b.t + hh, b.b - hh);
   }
   function fitParams() {
     const s = Game.s, BW = s ? s.cols * CELL : 800, m = R.margins;
@@ -981,14 +982,13 @@ const Render = (() => {
     }
     // the lighthouse beam sweeps at night
     if (lh && la > 0.05) {
-      const ang = Math.sin(T * 0.8) * 0.9;
       for (let x = x0; x < Wd; x += tw) {
         const sx = x + lh.x * ls, sy = top + (ly.cfg.hh + lh.y) * ls;
         if (sx < -400 * ls || sx > Wd + 400 * ls) continue;
-        c.setTransform(ls, 0, 0, ls, sx, sy); c.rotate(ang); c.globalAlpha = la * 0.5;
-        c.fillStyle = Gfx.lin(c, 0, 0, 300, 0, [[0, al('#fff3b0', 0.55)], [1, al('#fff3b0', 0)]]);
-        c.beginPath(); c.moveTo(0, -3); c.lineTo(300, -30); c.lineTo(300, 30); c.lineTo(0, 3); c.fill();
-        c.rotate(Math.PI); c.beginPath(); c.moveTo(0, -3); c.lineTo(300, -30); c.lineTo(300, 30); c.lineTo(0, 3); c.fill();
+        const sw = Math.cos(T * 0.7);            // the beam sweeps round: long when side-on, short when facing us
+        c.setTransform(ls, 0, 0, ls, sx, sy); c.globalAlpha = la * 0.45;
+        c.fillStyle = Gfx.lin(c, 0, 0, 170 * sw, 0, [[0, al('#fff3b0', 0.6)], [1, al('#fff3b0', 0)]]);
+        c.beginPath(); c.moveTo(0, -2.5); c.lineTo(170 * sw, -12); c.lineTo(170 * sw, 12); c.lineTo(0, 2.5); c.fill();
         c.globalAlpha = 1;
       }
     }
@@ -1093,9 +1093,21 @@ const Render = (() => {
       } else {
         c.fillStyle = O(G.verge); c.fillRect(l, ROAD1, r - l, 14);
         c.fillStyle = O(G.earth); c.fillRect(l, ROAD1 + 14, r - l, bot - ROAD1 - 14);
-        c.fillStyle = O(sd(G.earth, -0.08));
-        for (let x = Math.floor(l / 90) * 90; x < r; x += 90) { c.fillRect(x + 10, ROAD1 + 34, 26, 4); c.fillRect(x + 50, ROAD1 + 62, 18, 4); }
-        if (theme === 'meadow') { c.fillStyle = O('#66b257'); for (let x = Math.floor(l / 14) * 14; x < r; x += 14) c.fillRect(x, ROAD1 + 12, 6, 3); }
+        // soil layers with pebbles
+        c.fillStyle = O(sd(G.earth, -0.07)); c.fillRect(l, ROAD1 + 46, r - l, Math.max(0, bot - ROAD1 - 46));
+        c.fillStyle = O(sd(G.earth, -0.14)); c.fillRect(l, ROAD1 + 120, r - l, Math.max(0, bot - ROAD1 - 120));
+        c.fillStyle = O(sd(G.earth, 0.12));
+        for (let x = Math.floor(l / 90) * 90; x < r; x += 90) {
+          const h1 = ((x * 7919) >>> 0) % 37;
+          c.beginPath();
+          c.moveTo(x + 17 + h1, ROAD1 + 30); c.ellipse(x + 12 + h1, ROAD1 + 30, 5, 3, 0, 0, TAU);
+          c.moveTo(x + 67 - h1 * 0.5, ROAD1 + 78); c.ellipse(x + 60 - h1 * 0.5, ROAD1 + 78, 7, 4, 0, 0, TAU);
+          c.moveTo(x + 36 + h1, ROAD1 + 140); c.ellipse(x + 30 + h1, ROAD1 + 140, 6, 3.5, 0, 0, TAU); c.fill();
+        }
+        if (theme === 'meadow') {
+          c.fillStyle = O('#66b257'); for (let x = Math.floor(l / 14) * 14; x < r; x += 14) c.fillRect(x, ROAD1 + 12, 6, 3);
+          for (let x = Math.floor(l / 46) * 46; x < r; x += 46) { const h1 = ((x * 2654435761) >>> 0); c.fillStyle = O(['#ffd23f', '#ff7eb6', '#ffffff'][h1 % 3]); c.beginPath(); c.arc(x + (h1 % 30), ROAD1 + 6, 1.8, 0, TAU); c.fill(); }
+        }
       }
     }
     // road
@@ -1104,6 +1116,11 @@ const Render = (() => {
     c.fillStyle = O('#efe6d2');
     for (let x = Math.floor(l / 60) * 60; x < r; x += 60) c.fillRect(x, LANE_MID - 1.5, 30, 3);
     c.fillStyle = O('#6a6578'); c.fillRect(l, ROAD0 + 3, r - l, 1.5);
+    // zebra crossings in front of both entrances, manhole covers
+    c.fillStyle = O('#f4efe4');
+    for (const zx of [-WALL - 70, BW + WALL + 22]) for (let k = 0; k < 6; k++) { const yy = ROAD0 + 6 + k * 12.2; c.beginPath(); c.moveTo(zx + 6, yy); c.lineTo(zx + 54, yy); c.lineTo(zx + 48, yy + 7); c.lineTo(zx, yy + 7); c.fill(); }
+    c.fillStyle = O('#4a4657');
+    for (let x = Math.floor(l / 420) * 420 + 200; x < r; x += 420) { c.beginPath(); c.ellipse(x, LANE_MID + 14, 14, 3.4, 0, 0, TAU); c.fill(); }
     if (L.weather === 'rain') {   // wet sheen
       c.fillStyle = al('#ffffff', 0.08 + 0.05 * L.day);
       for (let x = Math.floor(l / 130) * 130; x < r; x += 130) c.fillRect(x + 20, ROAD0 + 12 + ((x / 130) & 1) * 30, 60, 3);
@@ -1572,7 +1589,10 @@ const Render = (() => {
     c.restore();
     if (!ok && res && res.reason) {
       const zs = 1 / Math.sqrt(R.cam.zoom);
-      Gfx.text(c, res.reason, ox + w / 2, oy - top - 10 * zs, { size: 11 * zs, weight: 700, fill: '#fff7e6', stroke: '#c2373f', lw: 3.4 * zs });
+      c.font = '700 ' + (11 * zs) + 'px ' + FONT;
+      const tw = c.measureText(res.reason).width + 14 * zs, ty = oy - top - 12 * zs;
+      Gfx.box(c, ox + w / 2 - tw / 2, ty - 8 * zs, tw, 16 * zs, { fill: '#ff6b6b', r: 8 * zs, lw: 1.6 * zs });
+      Gfx.text(c, res.reason, ox + w / 2, ty + 0.5 * zs, { size: 11 * zs, weight: 700, fill: '#fff7e6' });
     }
   }
   function drawSelection() {
