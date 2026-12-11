@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Topfloor</title>
+<meta name="claude:search" content="Topfloor is an original browser mall-tycoon game drawn entirely in code. Build shops, cafés, arcades and fountains floor by floor in a side-view cutaway mall, link the floors with stairs, escalators and elevators, and hire janitors, guards, technicians and a mascot. Keep visitors happy to raise popularity, balance the books and complete five campaign towns or play in free build.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#3b2f45">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game" aria-label="The mall"></canvas>
+
+<div id="ui">
+  <!-- in-game HUD -->
+  <header id="hud" class="hidden">
+    <div class="hud-left">
+      <div class="pill money-pill" id="hudMoney" title="Money">
+        <img class="ico" data-icon="coin" alt=""><span class="val" id="hudMoneyVal">$0</span>
+      </div>
+      <div class="pill pop-pill" id="hudPop" title="Popularity">
+        <img class="ico" data-icon="heart" alt="">
+        <div class="bar"><div class="fill" id="hudPopFill"></div></div>
+        <span class="val" id="hudPopVal">0</span>
+      </div>
+      <div class="pill vis-pill" title="Visitors in the mall now">
+        <img class="ico" data-icon="visitor" alt=""><span class="val" id="hudVisVal">0</span>
+      </div>
+    </div>
+    <div class="hud-mid">
+      <div class="pill clock-pill" id="hudClock" title="Day and time">
+        <img class="ico" id="hudWeather" data-icon="sun" alt="">
+        <span class="day" id="hudDay">Day 1</span>
+        <span class="time" id="hudTime">08:30</span>
+        <span class="badge" id="hudOpen">Closed</span>
+      </div>
+      <div class="pill event-pill hidden" id="hudEvent" title=""><img class="ico" data-icon="star" alt=""><span id="hudEventVal"></span></div>
+    </div>
+    <div class="hud-right">
+      <div class="speed-group" id="speedGroup">
+        <button class="btn icon-btn" data-speed="0" title="Pause (Space)"><img data-icon="pause" alt="Pause"></button>
+        <button class="btn icon-btn" data-speed="1" title="Normal speed (1)"><img data-icon="play" alt="1x"></button>
+        <button class="btn icon-btn" data-speed="2" title="Fast (2)"><img data-icon="fast" alt="2x"></button>
+        <button class="btn icon-btn" data-speed="4" title="Fastest (3)"><img data-icon="faster" alt="4x"></button>
+      </div>
+      <button class="btn hud-btn" id="btnGoals" title="Goals (G)"><img data-icon="goal" alt=""><span>Goals</span></button>
+      <button class="btn hud-btn" id="btnFinance" title="Finance (M)"><img data-icon="finance" alt=""><span>Finance</span></button>
+      <button class="btn hud-btn plum" id="btnMenu" title="Menu (Esc)"><img data-icon="gear" alt=""><span>Menu</span></button>
+    </div>
+  </header>
+
+  <!-- build bar -->
+  <nav id="buildbar" class="hidden">
+    <div id="tray" class="tray hidden">
+      <div class="tray-head">
+        <div class="tray-title" id="trayTitle">Food</div>
+        <div class="tray-desc" id="trayDesc">Pick something to build.</div>
+        <button class="btn close-x" id="trayClose" title="Close (Esc)"><img data-icon="cross" alt="Close"></button>
+      </div>
+      <div class="tray-cards" id="trayCards"></div>
+    </div>
+    <div class="dock" id="dock"></div>
+  </nav>
+
+  <div id="placeHint" class="place-hint hidden"></div>
+
+  <!-- side panels -->
+  <aside id="panel" class="panel hidden" aria-live="polite"></aside>
+  <aside id="inspector" class="panel inspector hidden"></aside>
+
+  <!-- messages -->
+  <div id="toasts"></div>
+  <div id="banner" class="banner hidden"></div>
+  <div id="tip" class="tip hidden"></div>
+
+  <!-- full screens -->
+  <section id="title" class="screen hidden"></section>
+  <section id="campaign" class="screen hidden"></section>
+
+  <!-- modal dialogs -->
+  <div id="modalWrap" class="modal-wrap hidden"><div id="modal" class="modal"></div></div>
+</div>
+
+<script src="js/util.js"></script>
+<script src="js/data.js"></script>
+<script src="js/gfx.js"></script>
+<script src="js/art.js"></script>
+<script src="js/shopart.js"></script>
+<script src="js/world.js"></script>
+<script src="js/agents.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
