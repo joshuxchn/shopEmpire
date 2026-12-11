@@ -50,6 +50,7 @@ function label(c, str, x, y, size, col) {
 function kscale(kind) { return VISITOR_TYPES[kind] ? VISITOR_TYPES[kind].scale : 1; }
 function drawP(c, look, pose, x, y, z, flip) {
   const sc = kscale(look.kind) * z;
+  pose.t = awake(look) + (pose.t || 0) * 3.6;      // keep eyes open on static sheets
   c.save(); c.translate(x, y); c.scale(flip ? -sc : sc, sc);
   Art.person(c, look, pose);
   c.restore();
@@ -58,6 +59,8 @@ function floorLine(c, x0, x1, y) {
   c.fillStyle = '#d2cbc0'; c.fillRect(x0, y, x1 - x0, 3);
 }
 const fresh = kind => JSON.parse(JSON.stringify(Art.makeLook(kind)));   // also proves looks are JSON-safe
+// a time at which this look is not mid-blink (blinks last 0.13 s every 3.6 s), so static sheets show open eyes
+const awake = look => 1.5 - ((look.seed * 0.37) % 3.6) + 3.6;
 
 // ---------------------------------------------------------------- icons
 (function icons() {
@@ -74,7 +77,7 @@ const fresh = kind => JSON.parse(JSON.stringify(Art.makeLook(kind)));   // also 
     });
   });
   // on the colours the UI uses + as DOM images through Art.iconURL
-  section('iconbg', 'Icons on UI colours (24 px) — cream, white, teal, coral, yellow, plum', 1100, 6 * 34 + 8, (c) => {
+  section('iconbg', 'Icons at 16 px on the UI colours — cream, white, teal, coral, yellow, plum', 1100, 6 * 34 + 8, (c) => {
     ['#fff7e6', '#ffffff', '#2ec4b6', '#ff6b6b', '#ffd23f', '#3b2f45'].forEach((bg, r) => {
       c.fillStyle = bg; c.fillRect(0, r * 34 + 4, 1100, 32);
       names.forEach((n, i) => { if (i < 66) Art.icon(c, n, 14 + i * 16.4, r * 34 + 20, 16); });
@@ -118,7 +121,7 @@ function kindSheet(kind) {
   const cw = kind === 'mascot' ? 54 : 44, rh = 70, cols = 9;
   const PM = kind === 'mascot' ? 1.5 : 1.18 / Math.pow(kscale(kind), 0.7);
   const rows = [
-    ['6 random looks, standing', looks.map((l, i) => ({ look: l, pose: { t: i * 0.9 }, label: 'look ' + (i + 1) }))
+    ['6 random looks, standing', looks.map((l, i) => ({ look: l, pose: {}, label: 'look ' + (i + 1) }))
       .concat([{ look: L2, pose: { moving: true, phase: 1.1 }, label: 'walk ←', flip: true }, { look: looks[2], pose: { moving: true, phase: 4.2, bags: 1 }, label: 'walk →' }])],
     // Art.person multiplies the sim's phase so that small people step faster; divide it out to show one exact cycle
     ['walk cycle, 8 phases of one stride', [0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ look: L, pose: { moving: true, phase: i * TAU / 8 / PM }, label: i + '/8' }))],
@@ -134,8 +137,8 @@ function kindSheet(kind) {
     ['actions', ['eat', 'drink', 'browse', 'play', 'sing', 'style', 'watch', 'cheer', 'work'].map((a, i) =>
       ({ look: i % 2 ? L2 : L, pose: { action: a, t: 0.35 + i * 0.4, sit: a === 'style' }, label: a }))],
     ['moods · more', [
-      { look: L, pose: { mood: 10 }, label: 'mood 10' }, { look: L, pose: { mood: 25 }, label: 'mood 25' }, { look: L, pose: { mood: 50 }, label: 'mood 50' },
-      { look: L, pose: { mood: 75 }, label: 'mood 75' }, { look: L, pose: { mood: 95 }, label: 'mood 95' },
+      { look: L, pose: { mood: 10 }, label: 'mood 10' }, { look: L, pose: { mood: 30 }, label: 'mood 30' }, { look: L, pose: { mood: 50 }, label: 'mood 50' },
+      { look: L, pose: { mood: 70 }, label: 'mood 70' }, { look: L, pose: { mood: 90 }, label: 'mood 90' },
       { look: L2, pose: { sit: true, action: 'eat', t: 1.2 }, label: 'sit eat' }, { look: L2, pose: { sit: true, action: 'drink', t: 0.6 }, label: 'sit drink' },
       { look: L2, pose: { action: 'work', carry: 'wrench', t: 0.5 }, label: 'work wrench' }, { look: L2, pose: { action: 'work', carry: 'broom', t: 0.2 }, label: 'work broom' },
     ]],
@@ -149,6 +152,7 @@ function kindSheet(kind) {
       Gfx.text(c, row[0], 6, y - rh + 18, { size: 5.5, fill: '#8a7f95', weight: 500, align: 'left', font: UIFONT });
       row[1].forEach((it, i) => {
         const x = 10 + cw / 2 + i * cw;
+        if (it.pose.t === undefined) it.pose.t = awake(it.look);
         c.save(); c.translate(x, y); const sc = kscale(kind); c.scale(it.flip ? -sc : sc, sc); Art.person(c, it.look, it.pose); c.restore();
         Gfx.text(c, it.label, x, y + 7.5, { size: 5, fill: '#6b5b78', weight: 500, font: UIFONT });
       });

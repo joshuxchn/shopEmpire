@@ -1,22 +1,35 @@
 'use strict';
 // ============================================================
 // art.js — Art: icons, people, thought bubbles, litter, cars, bus.
-// Everything is drawn in code with the Gfx primitives / raw canvas
-// calls. Nothing here touches the DOM at load time.
+// Everything is drawn in code (Gfx helpers + raw canvas calls).
+// Nothing here touches the DOM at load time.
 //
-//   Art.icon(c, name, x, y, size)        Art.iconURL(name, size)        Art.ICONS
-//   Art.makeLook(kind)                   Art.person(c, look, pose)
-//   Art.bubble(c, x, y, iconName, alpha) Art.litter(c, kind)
-//   Art.makeCar()  Art.car(c, look, t)   Art.bus(c, t, doorOpen)
+//   Art.icon(c, name, x, y, size)         icon centred at (x,y) in a size x size box (unknown name -> "question")
+//   Art.iconURL(name, size)               cached 2x PNG data URL for <img>
+//   Art.ICONS                             all 66 icon names
+//   Art.makeLook(kind)                    random JSON-safe look: kid teen adult senior biz tourist
+//                                         janitor guard tech mascot keeper vip
+//   Art.person(c, look, pose)             feet at (0,0), facing +x
+//   Art.bubble(c, x, y, iconName, alpha)  thought bubble, tail tip at (x,y)
+//   Art.litter(c, kind)                   kind 0..3, on the floor at (0,0)
+//   Art.makeCar() / Art.car(c, look, t)   ~84 px long, wheels' bottom centre at (0,0), facing +x
+//   Art.bus(c, t, doorOpen)               ~170 px long; doorOpen: boolean or 0..1
 //
-// Conventions worth knowing when calling Art.person:
-//   * every kind is drawn at a NOMINAL adult size (~44 px); the caller multiplies
-//     by the agent's scale (VISITOR_TYPES[type].scale -> a kid ends up ~32 px).
-//   * pose.phase is in radians and should advance by about Art.STRIDE (0.21) per WORLD
-//     pixel walked (what agents.js does). The walk cycle is tuned to that: smaller
-//     kinds automatically take quicker, shorter steps.
-//   * a sitting figure keeps the caller's origin on the floor; the seat is assumed
-//     to be about Art.SEAT_H (8.5) world px above it.
+// Extras: Art.KINDS, Art.heightOf(look), Art.BUS {len,h,doorX}, Art.SEAT_H, Art.STRIDE.
+//
+// Things a caller of Art.person should know:
+//   * Every kind is drawn at a NOMINAL adult size (about 44 px, the mascot about 52). The caller
+//     multiplies by the agent's scale (VISITOR_TYPES[type].scale), so a kid ends up about 32 px.
+//   * pose.phase is in radians and is expected to advance by about Art.STRIDE (0.21) per WORLD
+//     pixel walked, which is what agents.js does. Smaller kinds automatically take quicker steps.
+//   * pose.t (seconds) drives blinking, breathing and all action animations; different looks are
+//     de-synchronised by their seed.
+//   * A sitting figure keeps the origin on the floor; the seat is assumed to be about
+//     Art.SEAT_H (8.5) world px above it. Bags of a seated shopper stand on the floor.
+//   * carry 'swag' also puts a burglar mask on the face; action 'work' without carry gives
+//     janitors a broom and technicians a wrench.
+//   * A look only needs to be a plain object made by Art.makeLook. A stub such as {kind, seed}
+//     (or null) is replaced by a random look of that kind, so nothing ever throws.
 // ============================================================
 
 const Art = (() => {
@@ -33,10 +46,10 @@ const Art = (() => {
 
   // darker / lighter variants, cached per colour (no string building per frame)
   const _dk = new Map(), _lt = new Map();
-  function dk(col) { let v = _dk.get(col); if (!v) { v = Gfx.shade(col, -0.2); _dk.set(col, v); } return v; }
+  function dk(col) { if (!col) return INK; let v = _dk.get(col); if (!v) { v = Gfx.shade(col, -0.2); _dk.set(col, v); } return v; }
   const _ck = new Map();
-  function cheek(col) { let v = _ck.get(col); if (!v) { v = Gfx.mix(Gfx.shade(col, 0.25), '#ff8aa0', 0.55); _ck.set(col, v); } return v; }
-  function lt(col) { let v = _lt.get(col); if (!v) { v = Gfx.shade(col, 0.32); _lt.set(col, v); } return v; }
+  function cheek(col) { let v = _ck.get(col); if (!v) { v = Gfx.mix(col, '#ff6f91', 0.85); _ck.set(col, v); } return v; }
+  function lt(col) { if (!col) return '#ffffff'; let v = _lt.get(col); if (!v) { v = Gfx.shade(col, 0.32); _lt.set(col, v); } return v; }
 
   // ---------- tiny path helpers (no option objects, cheap to call) ----------
   const _paths = new Map();
@@ -797,6 +810,17 @@ const Art = (() => {
     return _fbAny || (_fbAny = makeLook('adult'));
   }
 
+  // Nominal height (px, before the caller's scale) from the floor to the top of the hair / hat. Handy for placing bubbles.
+  const HAT_TOP = { cap: 13.6, beanie: 16.8, sunhat: 13.8, peaked: 13.8, hardhat: 15.4, phones: 12, visor: 10.4, kerchief: 12.4, beret: 14.8 };
+  const HAIR_TOP = { afro: 17.8, perm: 14.6, quiff: 14.2, spiky: 14.2, mohawk: 15.2, bun: 12.8 };
+  function heightOf(look) {
+    const k = look && look.kind;
+    if (k === 'mascot') return 52;
+    const B = BODY[k] || BODY.adult;
+    const top = Math.max(look && look.hat ? HAT_TOP[look.hat] || 10 : 0, (look && HAIR_TOP[look.hs]) || 10.4);
+    return B.leg + B.tor - 2.6 + B.hr + top * B.hr / 9;
+  }
+
   // ---------- body part helpers ----------
   let _hx = 0, _hy = 0;                   // hand position written by armTo()
   function limb(c, x0, y0, x1, y1, x2, y2, w, col) {
@@ -1123,7 +1147,8 @@ const Art = (() => {
     const tw = B.tw + build * 0.7, LW = B.lw + build * 0.3, AW = B.aw + build * 0.15, U = B.arm;
     const hr = B.hr, f = hr / 9;
     const legL = B.leg - 1.8, T = legL / 2;
-    const skin = L.skin, topC = L.topCol, botC = L.botCol, top = L.top;
+    const skin = L.skin, topC = L.topCol || K.teal, botC = L.botCol || '#3d5a80', top = L.top;
+    const BG = L.bags && L.bags.length > 2 ? L.bags : BAGS;
 
     c.save();
     c.lineCap = 'round'; c.lineJoin = 'round';
@@ -1131,9 +1156,9 @@ const Art = (() => {
 
     // seated shoppers park their bags on the floor (drawn before any body motion)
     if (sit && nb > 0) {
-      if (nb > 1) floorBag(c, -9.5, L.bags[1]);
-      if (nb > 2) floorBag(c, 16.5, L.bags[2]);
-      floorBag(c, 11.2, L.bags[0]);
+      if (nb > 1) floorBag(c, -9.5, BG[1]);
+      if (nb > 2) floorBag(c, 16.5, BG[2]);
+      floorBag(c, 11.2, BG[0]);
     }
 
     // whole-body motion from actions
@@ -1156,7 +1181,8 @@ const Art = (() => {
     if (!sit && nb > 0) {
       if (nearBusy || held) fBag = nb; else { nBag = nb === 2 ? 1 : nb === 3 ? 2 : 1; fBag = nb - nBag; }
     }
-    let nTx, nTy, fTx, fTy, farLate = false, mouth = 0, shut = false, tilt = 0, nItem = held;
+    let nTx, nTy, fTx, fTy, farLate = false, mouth = 0, shut = false, nItem = held;
+    let tilt = (!moving && !act) ? Math.sin(t * 0.8 + seed) * 0.035 : 0;
     if (sit) { nTx = sNx + 6.4; nTy = hipY - 3.6; fTx = sFx + 4.4; fTy = hipY - 3.8; }
     else {
       const an = 0.05 - (nBag || held === 'case' ? 0.22 : 0.62) * sn, af = 0.1 + (fBag ? 0.22 : 0.62) * sn;
@@ -1234,14 +1260,15 @@ const Art = (() => {
     // ---- far arm + what it holds ----
     if (!farLate && act !== 'style') {
       armTo(c, sFx, sFy, fTx, fTy, U, AW, dk(sleeveC), dk(skin), sl);
-      if (fBag > 0) { if (fBag > 2) bag(c, _hx - 3.4, _hy + 0.6, L.bags[2]); if (fBag > 1) bag(c, _hx + 3, _hy + 0.4, L.bags[fBag > 2 ? 0 : nBag ? 2 : 0]); bag(c, _hx, _hy, L.bags[1]); }
+      if (fBag > 0) { if (fBag > 2) bag(c, _hx - 3.4, _hy + 0.6, BG[2]); if (fBag > 1) bag(c, _hx + 3, _hy + 0.4, BG[fBag > 2 ? 0 : nBag ? 2 : 0]); bag(c, _hx, _hy, BG[1]); }
     }
     // ---- legs ----
     const hNx = -1.9, hFx = 2.3;
     if (sit) {
       const kx = T * 1.15, ay = Math.min(-1.8, hipY + legL * 0.72);
-      limb(c, hFx, hipY, hFx + kx + 0.8, hipY - 0.6, hFx + kx + 1.6, ay, LW, dk(legC)); shoeAt(c, hFx + kx + 1.6, ay, 0, dk(L.shoe));
-      limb(c, hNx, hipY, hNx + kx + 0.6, hipY - 0.3, hNx + kx + 1.2, ay, LW, legC); shoeAt(c, hNx + kx + 1.2, ay, 0, L.shoe);
+      const dangle = ay < -3 ? Math.sin(t * 3.6 + seed) * 1.4 : 0;      // feet that do not reach the floor swing a little
+      limb(c, hFx, hipY, hFx + kx + 0.8, hipY - 0.6, hFx + kx + 1.6 - dangle, ay, LW, dk(legC)); shoeAt(c, hFx + kx + 1.6 - dangle, ay, 0, dk(L.shoe));
+      limb(c, hNx, hipY, hNx + kx + 0.6, hipY - 0.3, hNx + kx + 1.2 + dangle, ay, LW, legC); shoeAt(c, hNx + kx + 1.2 + dangle, ay, 0, L.shoe);
     } else {
       leg(c, hFx, hipY, -SA * sn, Math.max(0, -cs) * 1.15, T, LW, dk(legC), dk(L.shoe));
       leg(c, hNx, hipY, SA * sn, Math.max(0, cs) * 1.15, T, LW, legC, L.shoe);
@@ -1369,7 +1396,7 @@ const Art = (() => {
         case 'popcorn': popcorn(c, hx2 + 0.4, hy2 - 1); break;
         case 'wrench': wrench(c, hx2, hy2, wrA); break;
       }
-      if (nBag > 0) { if (nBag > 1) bag(c, hx2 + 3.2, hy2 + 0.5, L.bags[2]); bag(c, hx2, hy2, L.bags[0]); }
+      if (nBag > 0) { if (nBag > 1) bag(c, hx2 + 3.2, hy2 + 0.5, BG[2]); bag(c, hx2, hy2, BG[0]); }
       if (nItem === 'broom' || nItem === 'wrench') { c.beginPath(); c.arc(hx2, hy2, AW * 0.56, 0, TAU); fs(c, skin, 1.1); }
     }
     c.restore();
@@ -1655,6 +1682,6 @@ const Art = (() => {
   return {
     icon, iconURL, ICONS, makeLook, person, bubble, litter, makeCar, car, bus,
     // extras (not in the spec, handy for callers)
-    KINDS, SEAT_H, STRIDE, BUS,
+    KINDS, SEAT_H, STRIDE, BUS, heightOf,
   };
 })();
