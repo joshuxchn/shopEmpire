@@ -1070,6 +1070,8 @@ function carelessRuns() {
   const r = playLevel(env, 'maple', 10, { careless: { noStairs: true } });
   const last = r.rows[r.rows.length - 1];
   console.log('  pop ' + last.pop + ', best day ' + Math.max.apply(null, r.rows.map(x => x.income)) + ', completed: ' + r.state.completed + ', tips ' + Object.keys(r.events.tips).join(','));
+  console.log('  ' + JSON.stringify(env.Game.popBreakdown(), (k, v) => typeof v === 'number' ? Math.round(v * 10) / 10 : v));
+  console.log('  ' + r.rows.map(x => x.day + ':' + x.pop + '/' + x.mood + '/' + x.items).join(' ') + '   missing ' + last.missing);
   ok(r.events.errors.length === 0 && !r.firstBad, 'runs clean');
   ok(r.events.tips.full > 0, 'the advisor suggests adding a floor');
 }

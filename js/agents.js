@@ -1047,7 +1047,7 @@ const { Agent, Visitor, Staff } = (function () {
       this.timer = rand(0.4, 1.6);
       this.job = null;            // litter record / broken item / thief
       this.chaseT = 0; this.chaseFloor = -1; this.lostT = 0; this.fxT = rand(1, 3);
-      this.skipJob = {};
+      this.skipJob = {}; this.skipClearT = 120;
       const s = Game.s, bw = World.BW();
       if (opts.walkIn) { this.floor = 0; this.x = -26; this.dir = 1; }      // new hires come in through the left door
       else {
@@ -1180,6 +1180,7 @@ const { Agent, Visitor, Staff } = (function () {
 
     pickJob() {
       if (this.inTransit()) { this.timer = 0.2; return; }
+      if (this.t > this.skipClearT) { this.skipJob = {}; this.skipClearT = this.t + 120; }   // forget old grudges
       if (this.type === 'janitor' || this.type === 'tech') {
         const j = this.findJob();
         if (j) {
