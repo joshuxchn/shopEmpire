@@ -31,6 +31,16 @@
     try { if (Game.s && !Game.s.demo && !Game.s.bankrupt) Game.save(); } catch (e) { /* never block unload */ }
   }
 
+  // a broken frame must not flood the console: each distinct error is logged at most every 5 s
+  const seen = new Map();
+  function report(where, e) {
+    const key = where + ':' + (e && e.message);
+    const now = performance.now(), t = seen.get(key);
+    if (t && now - t < 5000) return;
+    seen.set(key, now);
+    console.error(where, e);
+  }
+
   let last = 0, running = false;
   function frame(now) {
     requestAnimationFrame(frame);
@@ -38,9 +48,9 @@
     last = now;
     if (!(dt > 0)) dt = 1 / 60;
     dt = Math.min(dt, 0.1);
-    try { Game.tick(dt); } catch (e) { console.error(e); }
-    try { Render.draw(dt); } catch (e) { console.error(e); }
-    try { UI.update(dt); } catch (e) { console.error(e); }
+    try { Game.tick(dt); } catch (e) { report('Game.tick', e); }
+    try { Render.draw(dt); } catch (e) { report('Render.draw', e); }
+    try { UI.update(dt); } catch (e) { report('UI.update', e); }
   }
 
   async function boot() {

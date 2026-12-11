@@ -319,13 +319,13 @@ const UI = (function () {
   }
   // A little painted postcard of the level's town.
   function drawScene(cv, def) {
-    const W = 260, H = 128, c = cv.getContext('2d');
+    const W = 300, H = 136, c = cv.getContext('2d');
     c.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
     const R = mulberry32(hashStr(def.key));
     const th = def.theme;
     const SK = { meadow: ['#7ec8f0', '#d4f1ff'], harbor: ['#6fb6ea', '#dff4ff'], desert: ['#ff9a5a', '#ffe0a3'], snow: ['#9fc8e6', '#eef7ff'], city: ['#3a2b63', '#ff8fa3'] }[th] || ['#7ec8f0', '#d4f1ff'];
     c.fillStyle = Gfx.lin(c, 0, 0, 0, H, [[0, SK[0]], [1, SK[1]]]); c.fillRect(0, 0, W, H);
-    const gy = 104;
+    const gy = 110;
     if (th === 'city') {
       for (let i = 0; i < 24; i++) Gfx.circ(c, R() * W, R() * 50, R() * 0.9 + 0.4, { fill: '#fff', stroke: null });
       Gfx.circ(c, 200, 26, 11, { fill: '#fff4d6', stroke: null });
@@ -341,7 +341,7 @@ const UI = (function () {
       c.fillStyle = '#3d8bd9'; c.fillRect(0, 70, W, gy - 70);
       c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1.5;
       for (let i = 0; i < 8; i++) { const x = R() * W, y = 76 + R() * 22; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + 5, y - 3, x + 10, y); c.stroke(); }
-      Gfx.poly(c, [200, 80, 230, 80, 226, 86, 204, 86], { fill: '#fff', lw: 1.2 }); Gfx.poly(c, [214, 79, 214, 56, 228, 78], { fill: '#ff6b6b', lw: 1.2 });
+      Gfx.poly(c, [244, 82, 274, 82, 270, 88, 248, 88], { fill: "#fff", lw: 1.2 }); Gfx.poly(c, [258, 81, 258, 58, 272, 80], { fill: '#ff6b6b', lw: 1.2 });
       Gfx.poly(c, [26, gy, 30, 52, 40, 52, 44, gy], { fill: '#fff', lw: 1.3 });
       for (let y = 60; y < gy; y += 14) { c.fillStyle = '#e84855'; c.fillRect(29 + (y - 52) * 0.04, y, 14 - (y - 52) * 0.08, 6); }
       Gfx.box(c, 28, 44, 14, 9, { fill: '#ffd23f', lw: 1.3, r: 2 }); Gfx.poly(c, [26, 44, 35, 36, 44, 44], { fill: '#3b2f45', lw: 1.2 });
@@ -354,7 +354,7 @@ const UI = (function () {
       for (let i = 0; i < 7; i++) { const x = R() * W, y = gy - R() * 6; Gfx.poly(c, [x, y - 20, x - 7, y, x + 7, y], { fill: '#2e7d5b', lw: 1.1 }); }
       for (let i = 0; i < 30; i++) Gfx.circ(c, R() * W, R() * gy, 1.2, { fill: '#fff', stroke: null });
     } else if (th === 'city') {
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 16; i++) {
         const x = i * 20 - 6 + R() * 6, bh = 24 + R() * 56, bw = 16 + R() * 8;
         Gfx.box(c, x, gy - bh, bw, bh, { fill: i % 2 ? '#4a3a78' : '#3a2d60', lw: 1.1 });
         for (let wy = gy - bh + 5; wy < gy - 6; wy += 7) for (let wx = x + 3; wx < x + bw - 3; wx += 5) if (R() < 0.45) { c.fillStyle = '#ffd86b'; c.fillRect(wx, wy, 2.5, 3); }
@@ -365,7 +365,7 @@ const UI = (function () {
     c.fillStyle = { meadow: '#6dbb5e', harbor: '#e9d8a6', desert: '#e8b86a', snow: '#f4f8fc', city: '#5b5470' }[th] || '#6dbb5e';
     c.fillRect(0, gy, W, H - gy);
     c.fillStyle = '#b9b0a3'; c.fillRect(0, gy, W, 4);
-    const floors = Math.min(def.maxFloors, 6), fh = Math.min(13, 60 / floors), bw = 86 + def.cols * 0.9, bx = 130 - bw / 2;
+    const floors = Math.min(def.maxFloors, 6), fh = Math.min(13, 60 / floors), bw = 96 + def.cols * 1.1, bx = 150 - bw / 2;
     const top = gy - floors * fh;
     Gfx.box(c, bx - 3, top - 4, bw + 6, floors * fh + 4, { fill: '#fff7e6', lw: 1.6, r: 2 });
     const SH = ['#ff6b6b', '#ffd23f', '#2ec4b6', '#9d4edd', '#ff8c42', '#4cc9f0', '#5cc46b', '#ff7eb6'];
@@ -381,13 +381,13 @@ const UI = (function () {
       }
       c.fillStyle = '#3b2f45'; c.fillRect(bx - 3, y - 1, bw + 6, 1.6);
     }
-    Gfx.box(c, 130 - 26, top - 16, 52, 11, { fill: THEME_COL[th] || '#2ec4b6', lw: 1.4, r: 3 });
-    Gfx.text(c, def.name.toUpperCase(), 130, top - 10.3, { size: 6.5, weight: 700, fill: '#fff', maxW: 48 });
+    Gfx.box(c, 150 - 28, top - 16, 56, 11, { fill: THEME_COL[th] || '#2ec4b6', lw: 1.4, r: 3 });
+    Gfx.text(c, def.name.toUpperCase(), 150, top - 10.3, { size: 6.5, weight: 700, fill: '#fff', maxW: 48 });
     if (th === 'city') { c.fillStyle = 'rgba(40,20,70,.18)'; c.fillRect(0, 0, W, H); }
     if (th === 'snow') { c.fillStyle = '#fff'; c.fillRect(bx - 4, top - 6, bw + 8, 3); }
   }
   function sceneCanvas(def) {
-    const cv = h('canvas', { width: 520, height: 256 });
+    const cv = h('canvas', { width: 600, height: 272 });
     try { drawScene(cv, def); } catch (e) { /* plain card is fine */ }
     return cv;
   }
@@ -1473,6 +1473,8 @@ const UI = (function () {
   // Game events
   // ==========================================================
   function onGame(type, data) {
+    // only the running game talks to the player; the title-screen mall stays quiet
+    if (type !== 'change' && st.screen !== 'game') return;
     switch (type) {
       case 'change': st.dirty = true; break;
       case 'sfx': sfx(data); break;
@@ -1615,7 +1617,13 @@ const UI = (function () {
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     const k = e.key.toLowerCase();
-    if (k === 'escape') { e.preventDefault(); onEscape(); return; }
+    if (k === 'escape') {
+      e.preventDefault();
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae.blur && ae.closest && ae.closest('#ui')) ae.blur();
+      onEscape();
+      return;
+    }
     if (st.modal) {
       if (k === 'enter' && st.modal.name !== 'menu') { /* let the focused button handle it */ }
       return;
