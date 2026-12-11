@@ -616,6 +616,69 @@ function unitTests() {
   ok(objs.length === 3 && objs.every(o => typeof o.text === 'string' && typeof o.valueText === 'string' && o.progress >= 0 && o.progress <= 1 && o.done === false), 'objectives()');
   ok(G.levelUnlocked('maple') && !G.levelUnlocked('harbor') && G.levelUnlocked('sandbox'), 'level unlock chain');
 
+  section('game flow: events, objectives, bankruptcy');
+  {
+    const e = makeEnv(SEED + 31), g = e.Game;
+    ok(g.bills().total === 0 && g.objectives().length === 0 && g.isOpen() === false && g.maxVisitors() === 0 && g.hour() === 0, 'queries are safe before any game exists');
+    g.tick(0.1);
+    const seen = [];
+    g.on((type, data) => { seen.push([type, data]); });
+    g.newGame('maple');
+    ok(g.s.day === 1 && g.s.minute === 510 && !g.isOpen() && g.s.money === 9000 && g.s.floors === 1 && g.s.cols === 22, 'a new game starts at 08:30 on day 1, closed');
+    advance(e, 12);
+    ok(g.isOpen() && seen.some(x => x[0] === 'sfx' && x[1] === 'open'), 'the mall opens at 09:00');
+    // the three objectives latch one by one and complete the level
+    for (const [t, c] of [['pretzel', 0], ['pretzel', 2], ['pretzel', 4], ['vending', 6], ['vending', 7], ['vending', 8]]) g.build(t, 0, c, false);
+    ok(g.s.objectives[0].done && seen.some(x => x[0] === 'objective'), 'the "businesses" objective latches and is announced');
+    g.s.popularity = 31; g.s.today.income = 2600;
+    advance(e, 1);
+    const lc = seen.find(x => x[0] === 'levelComplete');
+    ok(g.s.completed && lc && lc[1].stars === 3 && lc[1].day === 1, 'all objectives done -> levelComplete with stars');
+    ok(g.progress().maple && g.progress().maple.stars === 3 && g.levelUnlocked('harbor') && !g.levelUnlocked('mesa'), 'progress is stored and unlocks the next level');
+    ok(seen.filter(x => x[0] === 'levelComplete').length === 1, 'the level completes only once');
+    // day end
+    seen.length = 0;
+    const d0 = g.s.day;
+    while (g.s.day === d0) advance(e, 5);
+    const rep = seen.find(x => x[0] === 'dayEnd');
+    ok(rep && rep[1].day === d0 && rep[1].expenses === rep[1].upkeep + rep[1].salaries + rep[1].building + rep[1].interest &&
+      Array.isArray(rep[1].missing) && rep[1].profit === rep[1].income - rep[1].expenses - rep[1].theft, 'dayEnd carries a consistent report');
+    ok(g.s.history.length === 1 && g.s.today.income === 0 && g.s.items.every(it => it.incomeToday === 0), 'daily counters reset at midnight');
+    ok(g.hasSave('maple'), 'autosave at midnight');
+    // an event is announced in the morning
+    g.s.event = { key: 'critic' }; g.s.eventShown = false; g.s.criticDone = false;
+    seen.length = 0;
+    while (g.s.minute < 13 * 60) advance(e, 5);
+    ok(seen.some(x => x[0] === 'event' && x[1].key === 'critic' && x[1].title), 'the day\'s event is announced');
+    ok(g.visitors.some(v => v.vip) || seen.some(x => x[0] === 'toast' && /critic/i.test(x[1].text)), 'the critic shows up around noon');
+    let verdict = null;
+    for (let i = 0; i < 120 && !verdict; i++) { advance(e, 2); verdict = seen.find(x => x[0] === 'toast' && /The critic (loved|shrugged|was not|found)/.test(x[1].text)); }
+    ok(!!verdict, 'the critic delivers a verdict (' + (verdict ? verdict[1].text.slice(0, 40) + '...' : 'none') + ')');
+    // tips: each key at most once per game day
+    const tipKeys = {};
+    let dup = false;
+    g.on((type, d) => { if (type === 'tip') { const k = d.key + '@' + g.s.day; if (tipKeys[k]) dup = true; tipKeys[k] = 1; } });
+    g.s.money = -500;
+    for (let i = 0; i < 60; i++) advance(e, 5);
+    ok(Object.keys(tipKeys).some(k => k.startsWith('money@')) && !dup, 'advisor tips fire, each key at most once per game day');
+    // bankruptcy
+    g.s.money = -20000;
+    seen.length = 0;
+    const d1 = g.s.day;
+    for (let i = 0; i < 400 && g.s.day === d1 && !g.s.bankrupt; i++) advance(e, 5);
+    ok(g.s.bankrupt && seen.some(x => x[0] === 'bankrupt') && seen.some(x => x[0] === 'sfx' && x[1] === 'lose'), 'deep in the red at midnight -> bankrupt');
+    const m = g.s.minute;
+    g.tick(0.2);
+    ok(g.s.minute === m && !g.hasSave('maple'), 'a bankrupt game stops and its save is removed');
+    // sandbox: everything unlocked, no objectives
+    g.newGame('sandbox');
+    ok(g.s.sandbox && g.isUnlocked('item', 'cinema') && g.isUnlocked('staff', 'mascot') && g.isUnlocked('ad', 'tv') && g.objectives().length === 0, 'free build: everything unlocked, no objectives');
+    ok(g.build('cinema', 0, 0, false).ok && g.build('jewel', 0, 8, false).ok, 'free build: late-game items can be placed at once');
+    const it = g.s.items[0];
+    advance(e, 14);
+    ok(g.sellValue(it) === Math.round(e.ITEMS.cinema.cost * 0.5), 'after a while demolishing refunds half');
+  }
+
   section('save -> load round trip');
   const env2 = makeEnv(SEED + 5);
   const G2 = env2.Game;

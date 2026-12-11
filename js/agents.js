@@ -999,7 +999,7 @@ const { Agent, Visitor, Staff } = (function () {
       this.mode = 'idle'; this.task = STAFF_TASKS[rec.kind] ? STAFF_TASKS[rec.kind].idle : 'idle';
       this.timer = rand(0.4, 1.6);
       this.job = null;            // litter record / broken item / thief
-      this.chaseT = 0; this.lostT = 0; this.fxT = rand(1, 3);
+      this.chaseT = 0; this.chaseFloor = -1; this.lostT = 0; this.fxT = rand(1, 3);
       this.skipJob = {};
       const s = Game.s, bw = World.BW();
       if (opts.walkIn) { this.floor = 0; this.x = -40; this.dir = 1; }
@@ -1224,7 +1224,11 @@ const { Agent, Visitor, Staff } = (function () {
         this.chaseT = 0.35;
         const tf = v.onConn ? v.onConn.to : v.elev ? v.elevDest : v.floor;
         const tx = v.onConn ? v.onConn.x1 : v.x;
-        if (!this.goTo(tf, tx)) { this.chaseT = 1; }
+        // already waiting for the lift to that floor: stay in line instead of re-queueing
+        if (!(this.elevWait && tf === this.chaseFloor)) {
+          this.chaseFloor = tf;
+          if (!this.goTo(tf, tx)) this.chaseT = 1;
+        }
       }
       const r = this.stepNav(dt);
       if (r === 'fail' && this.elevGaveUp) { this.elevGaveUp = false; this.noElevUntil = Game.time + 20; }

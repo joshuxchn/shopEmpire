@@ -352,6 +352,7 @@ const Game = (function () {
       if (!(n === 0 || n === 1 || n === 2 || n === 4)) n = 1;
       if (n === this.speed) return;
       this.speed = n;
+      this.emit('sfx', 'tick');
       this.emit('change');
     },
     hour() { return this.s ? this.s.minute / 60 : 0; },
@@ -838,6 +839,7 @@ const Game = (function () {
     },
     bills() {
       const s = this.s;
+      if (!s) return { upkeep: 0, salaries: 0, building: 0, interest: 0, total: 0 };
       let upkeep = 0, salaries = 0;
       for (const it of s.items) { const d = ITEMS[it.type]; if (d) upkeep += (d.upkeep || 0) * (1 + 0.5 * (it.level - 1)); }
       for (const r of s.staff) { const d = STAFF[r.kind]; if (d) salaries += d.salary * Math.pow(1.2, r.level - 1); }
