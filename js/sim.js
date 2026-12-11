@@ -296,25 +296,42 @@ const Game = (function () {
       if (!data || !data.s || !def || !Array.isArray(data.s.items)) return false;
       try {
         this._reset();
-        const base = this._freshState(def);
-        const s = this.s = Object.assign(base, data.s);
+        const base = this._freshState(def);                       // pristine defaults for anything missing or broken
+        const s = this.s = Object.assign(this._freshState(def), data.s);
         s.demo = false;
         s.today = Object.assign({ income: 0, visitors: 0, theft: 0, caught: 0, spent: 0 }, data.s.today || {});
         s.totals = Object.assign(base.totals, data.s.totals || {});
         s.best = Object.assign({ income: 0, visitors: 0 }, data.s.best || {});
         for (const k of ['unlocked', 'tipDay', 'missPrev']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
         for (const k of ['history', 'moodLog', 'ads', 'staff', 'objectives']) if (!Array.isArray(s[k])) s[k] = base[k];
-        for (const k of ['money', 'loan', 'day', 'minute', 'popularity', 'buzz']) if (!isFinite(s[k])) s[k] = base[k];
+        for (const k of ['money', 'loan', 'day', 'minute', 'popularity', 'buzz', 'cols', 'floors', 'maxFloors', 'visPrev']) {
+          if (!Number.isFinite(s[k])) s[k] = base[k];
+        }
+        s.cols = clamp(s.cols | 0, 4, 80);
+        s.maxFloors = clamp(s.maxFloors | 0, 1, 20);
+        s.minute = clamp(s.minute, 0, 1439.99);
+        s.popularity = clamp(s.popularity, 0, 100);
+        s.day = Math.max(1, s.day | 0);
         s.floors = clamp(s.floors | 0, 1, s.maxFloors);
         s.ads = s.ads.filter(a => a && ADS[a.key]);
         s.staff = s.staff.filter(r => r && STAFF[r.kind]);
         if (s.event && !EVENTS[s.event.key]) s.event = null;
+        s.levelKey = def.key;
         let maxId = 0;
-        const items = [];
+        const items = [], taken = {};
         for (const o of data.s.items) {
           if (!o || !ITEMS[o.type]) continue;
-          items.push(this._makeItem(o));
           if (o.id > maxId) maxId = o.id;
+          // drop anything a damaged save put outside the building or on top of something else
+          const w = ITEMS[o.type].w;
+          if (!(o.floor >= 0 && o.floor < s.floors && o.col >= 0 && o.col + w <= s.cols)) continue;
+          let free = true;
+          for (let c = o.col; c < o.col + w; c++) if (taken[o.floor + ':' + c]) free = false;
+          if (!free) continue;
+          for (let c = o.col; c < o.col + w; c++) taken[o.floor + ':' + c] = 1;
+          o.w = w;
+          o.level = clamp(o.level | 0, 1, TUNE.MAX_LEVEL);
+          items.push(this._makeItem(o));
         }
         s.items = items;
         for (const r of s.staff) {

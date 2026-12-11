@@ -46,6 +46,9 @@ function makeEnv(seed) {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
       };
     })();
+    var localStorage_stub = { _d: {}, getItem: function (k) { return Object.prototype.hasOwnProperty.call(this._d, k) ? this._d[k] : null; },
+      setItem: function (k, v) { this._d[k] = String(v); }, removeItem: function (k) { delete this._d[k]; } };
+    var localStorage = localStorage_stub;
     var Art = { makeLook: function (kind) { return { kind: kind, tone: Math.floor(Math.random() * 6) }; } };
     var ShopArt = { escEnds: function (item) {
       var w = item.w * 36;
@@ -709,6 +712,21 @@ function unitTests() {
   ok(G2.visitors.length > 0 || G2.s.today.visitors > 0 || !G2.isOpen(), 'the loaded game keeps running');
   ok(sanity(env2).length === 0, 'loaded game is sane');
   ok(!G2.load('nope') && !G2.hasSave('mesa'), 'loading a missing save fails cleanly');
+  // a damaged save must not break the game
+  G2.save();
+  const store = env2.get('localStorage_stub');
+  const raw = JSON.parse(store.getItem('topfloor.save.maple'));
+  raw.s.items.push({ id: 99999, type: 'cafe', floor: 7, col: 0, w: 3, level: 1 });           // on a floor that does not exist
+  raw.s.items.push({ id: 99998, type: 'nonsense', floor: 0, col: 0, w: 1, level: 1 });      // unknown type
+  raw.s.items.push(Object.assign({}, raw.s.items[0], { id: 99997 }));                       // on top of another item
+  raw.s.money = 'lots'; raw.s.staff.push({ id: 99996, kind: 'wizard' });
+  store.setItem('topfloor.save.maple', JSON.stringify(raw));
+  const nBefore = G2.s.items.length;
+  ok(G2.load('maple') && G2.s.items.length === nBefore && isFinite(G2.s.money) && G2.s.staff.every(r => r.kind !== 'wizard'), 'a damaged save loads with the nonsense dropped');
+  advance(env2, 30);
+  ok(sanity(env2).length === 0, 'and the game runs on');
+  store.setItem('topfloor.save.maple', '{not json');
+  ok(!G2.load('maple') && G2.s && sanity(env2).length === 0, 'unreadable saves are refused without harming the running game');
   G2.deleteSave('maple');
   ok(!G2.hasSave('maple'), 'deleteSave');
 
