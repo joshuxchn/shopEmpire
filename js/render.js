@@ -794,8 +794,25 @@ const Render = (() => {
   }
   function sweepK() {
     if (_frame % 30) return;
-    const old = _kcPx > 30e6 ? 15 : 240;
+    const old = _kcPx > 40e6 ? 12 : _kcPx > 16e6 ? 240 : 1500;
     for (const [k, e] of _kc) if (_frame - e.used > old) { _kc.delete(k); _kcPx -= e.px; }
+  }
+  // shrink an entry's canvas to its visible pixels (fewer pixels to blend on every blit)
+  function cropEntry(e) {
+    const cn = e.cn, w = cn.width, h = cn.height;
+    if (w < 4 || h < 4) return;
+    const d = cn.getContext('2d').getImageData(0, 0, w, h).data;
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = 0; y < h; y++) {
+      const row = y * w * 4;
+      for (let x = 0; x < w; x++) if (d[row + x * 4 + 3] > 2) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+    }
+    if (x1 < 0) { x0 = y0 = 0; x1 = y1 = 0; }
+    const nw = x1 - x0 + 1, nh = y1 - y0 + 1;
+    if (nw * nh > w * h * 0.85) return;
+    const nc = mk(nw, nh); nc.getContext('2d').drawImage(cn, -x0, -y0);
+    _kcPx += nw * nh - e.px; e.px = nw * nh;
+    e.cn = nc; e.ex += x0 / e.k; e.ey += y0 / e.k; e.ew = nw / e.k; e.eh = nh / e.k;
   }
   // draw an entry with its anchor at world (wx, wy); identity transform must be set
   function blit(e, wx, wy) {
@@ -911,7 +928,7 @@ const Render = (() => {
     for (let i = 0; i < _bd.layers.length; i++) {
       const ly = _bd.layers[i], cfg = ly.cfg, p = cfg.p;
       const ls = Math.pow(z, 0.35 + 0.65 * p) * dpr;              // device px per strip unit now
-      const lsc = Math.min(2.4, Math.pow(zc, 0.35 + 0.65 * p) * dpr);   // ... the cache is built at
+      const lsc = Math.min(3, Math.pow(zc, 0.35 + 0.65 * p) * dpr);   // ... the cache is built at
       const twc = Math.round(PW * lsc), thc = Math.ceil((cfg.hh + BELOW) * lsc);
       const dkey = L.key + '|' + twc;
       if (ly.dkey !== dkey && (rebuilt === 0 || !ly.disp)) {
@@ -1173,10 +1190,11 @@ const Render = (() => {
     }
   }
   function floorComposite(s, f, budget) {
-    const k = capK(3), sig = _sig[f] + '|' + k;
+    const k = capK(5), sig = _sig[f] + '|' + k;
     const fc = _floorC[f];
-    if (fc && fc.sig === sig) { fc.e.used = _frame; return fc.e; }
-    if (fc && budget.n <= 0) return fc.e;   // rebuild later, show the old one meanwhile
+    if (fc && _kc.get('floor|' + f) !== fc.e) _floorC[f] = null;
+    else if (fc && fc.sig === sig) { fc.e.used = _frame; return fc.e; }
+    if (_floorC[f] && budget.n <= 0) return fc.e;   // rebuild later, show the old one meanwhile
     budget.n--;
     const BW = s.cols * CELL;
     const e = kmake('floor|' + f, -4, -FLOOR_H - 6, BW + 8, FLOOR_H + 8, k, g => {
@@ -1194,7 +1212,7 @@ const Render = (() => {
   }
   const _noFront = new Set();
   function frontEntry(it) {
-    const k = capK(3), key = 'front|' + it.type + '|' + it.level + '|' + (it.flip ? 1 : 0) + '|' + (it.broken ? 1 : 0) + '|' + k;
+    const k = capK(5), key = 'front|' + it.type + '|' + it.level + '|' + (it.flip ? 1 : 0) + '|' + (it.broken ? 1 : 0) + '|' + k;
     if (_noFront.has(key)) return null;
     let e = kget(key);
     if (!e) {
@@ -1279,7 +1297,7 @@ const Render = (() => {
     }
   }
   function drawRoof(s) {
-    const rc = roofCache(s, capK(3)), top = roofY(), BW = s.cols * CELL;
+    const rc = roofCache(s, capK(5)), top = roofY(), BW = s.cols * CELL;
     setWorld();
     // next floor hint
     if (s.floors < s.maxFloors && !R.cinematic) {
@@ -1330,6 +1348,7 @@ const Render = (() => {
   const _lookIds = new WeakMap(), _pbase = new Map();
   let _lookN = 1;
   R.personCache = true;
+  R.cacheInfo = () => ({ entries: _kc.size, px: _kcPx, miss: _miss });
   function lookId(look) { let id = _lookIds.get(look); if (!id) { id = _lookN++; _lookIds.set(look, id); } return id; }
   function walkPeriod(kind) { return TAU / (kind === 'mascot' ? 1.5 : 1.18 / Math.pow((VISITOR_TYPES[kind] && VISITOR_TYPES[kind].scale) || 1, 0.7)); }
   function noBlink(t, seed) {
@@ -1340,7 +1359,7 @@ const Render = (() => {
     if (mood === undefined || mood === null) mood = 70;
     moving = !!moving && !sit;
     const k = KC;
-    if (!look || !R.personCache || k > 4) {
+    if (!look || !R.personCache || k > 6.5) {
       pose.phase = phase || 0; pose.moving = moving; pose.sit = !!sit; pose.mood = mood;
       pose.bags = bags || 0; pose.carry = carry || null; pose.action = action || null; pose.t = T;
       setAt(x, y, sc * dir, sc);
@@ -1352,14 +1371,21 @@ const Render = (() => {
     if (moving) { const P = walkPeriod(look.kind); walkF = Math.round((((phase % P) + P) % P) / P * 8) % 8; }
     const act = action ? (ACTS[action] || 0) : 0;
     let tF = 0;
-    if (act) tF = Math.floor(T * 6 + id * 0.7) % 12;
-    else if (!moving) tF = Math.floor(T * 1.4 + id * 0.37) % 4;
+    if (act) tF = Math.floor(T * 5 + id * 0.7) % 8;
+    else if (!moving) tF = Math.floor(T * 0.9 + id * 0.37) % 2;
     let mb = 0; while (mb < MOOD_T.length && mood >= MOOD_T[mb]) mb++;
     const nb = clamp(bags | 0, 0, 3), ca = carry ? (CARRY[carry] || 0) : 0;
     const base = ((((((((id * 2 + (dir < 0 ? 1 : 0)) * 9 + walkF) * 12 + tF) * 2 + (sit ? 1 : 0)) * 10 + act) * 7 + mb) * 4 + nb) * 4 + ca) * 128 + Math.round(sc * 100);
     const key = base * 64 + Math.round(k * 8);
     let e = _kc.get(key);
-    if (!e && _miss > 40) {          // too many new sprites this frame: reuse one at another scale, or draw directly
+    if (!e && _miss > 10 && walkF < 8) {   // busy frame: borrow a neighbouring walk frame that is already cached
+      const kq = Math.round(k * 8);
+      for (let d = 1; d < 8 && !e; d++) {
+        const wf = (walkF + (d & 1 ? (d + 1) >> 1 : -(d >> 1)) + 8) % 8;
+        e = _kc.get((base + (wf - walkF) * 3440640) * 64 + kq);
+      }
+    }
+    if (!e && _miss > 24) {          // too many new sprites this frame: reuse one at another scale, or draw directly
       const old = _pbase.get(base);
       if (old && _kc.get(old.key) === old.e) e = old.e;
       else {
@@ -1375,9 +1401,11 @@ const Render = (() => {
         const seed = look.seed || 0;
         pose.phase = walkF < 8 ? walkF / 8 * walkPeriod(look.kind) : 0; pose.moving = moving; pose.sit = !!sit;
         pose.mood = MOOD_V[mb]; pose.bags = nb; pose.carry = carry || null; pose.action = action || null;
-        pose.t = act ? tF / 6 : moving ? noBlink(1.3, seed) : noBlink(tF * 0.715, seed);
+        pose.t = act ? tF / 5 : moving ? noBlink(1.3, seed) : noBlink(tF * 1.43, seed);
         Art.person(g, look, pose);
       });
+      cropEntry(e);
+      if (R.missLog) { const m = (walkF < 8 ? 'walk' : act ? 'act' + act : sit ? 'sit' : 'idle') + (look.kind === 'keeper' ? '-keeper' : '') + '|k' + k.toFixed(2); R.missLog[m] = (R.missLog[m] || 0) + 1; if (walkF < 8 && R.missList && R.missList.length < 40) R.missList.push([id, dir, walkF, mb, nb, ca, Math.round(sc * 100), sit ? 1 : 0, act].join(',')); }
       _pbase.set(base, { key, e });
     }
     e.used = _frame;
@@ -1713,10 +1741,22 @@ const Render = (() => {
     const pf = R.profile ? (R.prof || (R.prof = {})) : null;
     let tp = pf ? performance.now() : 0;
     const lap = pf ? (name => { if (R.profile === 'flush') c.getImageData(0, 0, 1, 1); const n = performance.now(); pf[name] = (pf[name] || 0) + n - tp; tp = n; }) : null;
-    drawSky(); if (pf) lap('sky');
     const s = Game.s;
+    // the building interior is opaque: keep sky and backdrop out of it
+    let clipped = false;
+    if (s) {
+      const bx0 = Math.max(0, Math.round(-WALL * K) + OX), bx1 = Math.min(Wd, Math.round((s.cols * CELL + WALL) * K) + OX);
+      const by0 = Math.max(0, Math.round((roofY() + 2) * K) + OY), by1 = Math.min(Hd, Math.round(-2 * K) + OY);
+      if (bx1 > bx0 && by1 > by0) {
+        setDev(); c.save(); clipped = true;
+        c.beginPath(); c.rect(0, 0, Wd, by0); c.rect(0, by0, bx0, Hd - by0); c.rect(bx1, by0, Wd - bx1, Hd - by0); c.rect(bx0, by1, bx1 - bx0, Hd - by1);
+        c.clip();
+      }
+    }
+    drawSky(); if (pf) lap('sky');
     if (s) {
       drawBackdrop(); if (pf) lap('backdrop');
+      if (clipped) { c.restore(); clipped = false; }
       tickCars(dt * (R.cinematic ? 1 : clamp(Game.speed || 0, 0, 1.5)));
       drawStreet(); if (pf) lap('street');
       drawBuilding(s); if (pf) lap('building');
