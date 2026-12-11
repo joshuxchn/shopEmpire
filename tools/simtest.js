@@ -769,6 +769,86 @@ function unitTests() {
   ok(G3.shafts.every(x => x.car.riders.length === 0 && x.waiting.length === 0), 'no ghosts left in elevators');
   console.log('  chaos stats: ' + JSON.stringify(G3.stats));
 
+  section('shops, queues and staff at work');
+  {
+    const e = makeEnv(SEED + 41), g = e.Game, w = e.World;
+    g.newGame('sandbox');
+    g.addFloor();
+    const vend = g.build('vending', 0, 10, false).item, cafe = g.build('cafe', 0, 14, false).item;
+    const rest = g.build('restroom', 0, 2, false).item;
+    g.build('stairs', 0, 5, false);
+    g.s.minute = 10 * 60;
+    // a thirsty crowd at one vending machine
+    const crowd = [];
+    for (let i = 0; i < 9; i++) {
+      const v = new e.Visitor('adult', { side: -1, x: 300 + i * 6 });
+      v.needs.thirst = 95; v.needs.hunger = 0; v.needs.fun = 0; v.needs.bladder = 0; v.needs.energy = 0; v.wishes = [];
+      v.avoid[cafe.id] = 1e9;                      // only the machine will do
+      v.state = 'think'; v.timer = 0.01; v.route = null;
+      g.visitors.push(v); crowd.push(v);
+    }
+    let maxQ = 0, over = false, spread = true, order = [];
+    for (let i = 0; i < 300; i++) {
+      advance(e, 0.2);
+      if (vend.queue.length > maxQ) maxQ = vend.queue.length;
+      if (vend.inside.length > g.capOf(vend)) over = true;
+      if (vend.queue.length >= 4 && i > 60) {
+        const xs = vend.queue.map((v, k) => w.queueX(vend, k));
+        for (let k = 1; k < xs.length; k++) if (Math.abs(xs[k] - xs[k - 1]) < 8) spread = false;
+      }
+      for (const v of vend.inside) if (order.indexOf(v) < 0) order.push(v);
+    }
+    ok(maxQ >= 4 && !over, 'a queue forms at a busy machine and capacity is respected (longest line ' + maxQ + ')');
+    ok(spread, 'people in line stand apart');
+    ok(vend.servedTotal >= 4 && vend.incomeTotal === vend.servedTotal * g.priceOf(vend), 'customers are served one by one and pay (' + vend.servedTotal + ' served)');
+    ok(crowd.every(v => v.done > 0 || v.avoid[vend.id] > 0 || v.gone || v.state === 'leave'), 'everybody was served or walked away from the long line');
+    // poses inside shops
+    const sitter = new e.Visitor('adult', { side: -1, x: 520 });
+    sitter.needs.thirst = 95; sitter.needs.bladder = 0; sitter.wishes = []; sitter.avoid[vend.id] = 1e9; sitter.state = 'think'; sitter.timer = 0.01; sitter.route = null;
+    g.visitors.push(sitter);
+    let sat = false, deep = false;
+    for (let i = 0; i < 150 && !sat; i++) { advance(e, 0.2); if (sitter.state === 'serve' && sitter.target === cafe) { sat = sitter.sit && sitter.action === 'drink'; deep = sitter.depth === 1; } }
+    ok(sat && deep, 'a café customer sits, drinks and is drawn inside the shop');
+    for (let i = 0; i < 100 && sitter.state === 'serve'; i++) advance(e, 0.2);
+    ok(!sitter.sit && sitter.depth === 0 && !sitter.action && sitter.needs.thirst < 20 && sitter.needs.bladder > 20, 'afterwards they are back in the corridor, thirst gone, bladder fuller');
+    const goer = new e.Visitor('adult', { side: -1, x: 200 });
+    goer.needs.bladder = 96; goer.needs.thirst = 0; goer.needs.hunger = 0; goer.needs.fun = 0; goer.wishes = []; goer.state = 'think'; goer.timer = 0.01; goer.route = null;
+    g.visitors.push(goer);
+    let hid = false;
+    for (let i = 0; i < 150 && !hid; i++) { advance(e, 0.2); hid = goer.hidden && goer.target === rest; }
+    ok(hid, 'restroom users go out of sight');
+    for (let i = 0; i < 100 && goer.hidden; i++) advance(e, 0.2);
+    ok(!goer.hidden && goer.needs.bladder < 20, 'and come back relieved');
+    // janitor
+    for (let i = 0; i < 24; i++) g.dropLitter(i % 2, 60 + i * 28);
+    const n0 = g.litter.length;
+    const jan = g.hire('janitor').staff;
+    g.assign(jan.id, 1);
+    advance(e, 90);
+    const left0 = g.litter.filter(l => l.floor === 0).length, left1 = g.litter.filter(l => l.floor === 1).length;
+    ok(n0 >= 24 && left1 <= 1 && left0 >= 8, 'a janitor assigned to floor 2 cleans only that floor (' + left1 + ' left there, ' + left0 + ' downstairs)');
+    ok(g.staff[0].floor === 1 && g.staff[0].assign === 1 && typeof g.staff[0].task === 'string', 'and stays on it');
+    g.assign(jan.id, null);
+    advance(e, 120);
+    ok(g.litter.length <= 4, 'unassigned, the janitor cleans the whole mall (' + g.litter.length + ' left)');
+    ok(g.cleanLitter(-5).ok === false, 'cleaning litter that is not there fails quietly');
+    g.dropLitter(0, 400);
+    ok(g.cleanLitter(g.litter[g.litter.length - 1].id).ok, 'the player can pick litter up by hand');
+    // technician
+    g._breakItem(vend);
+    ok(vend.broken && vend.inside.length === 0 && vend.queue.length === 0, 'a breakdown empties the machine');
+    const cost = g.repairCost(vend);
+    ok(cost === Math.round(300 * 0.15), 'repair cost');
+    g.hire('tech');
+    let fixedAt = -1;
+    for (let i = 0; i < 300 && fixedAt < 0; i++) { advance(e, 0.2); if (!vend.broken) fixedAt = i * 0.2; }
+    ok(fixedAt > 6, 'the technician walks over and repairs it (' + fixedAt.toFixed(0) + ' s)');
+    g._breakItem(vend);
+    const m0 = g.s.money;
+    ok(g.repair(vend).ok && !vend.broken && g.s.money === m0 - cost && !g.repair(vend).ok, 'paying for an instant repair');
+    ok(sanity(e).length === 0, 'state is sane afterwards');
+  }
+
   section('thieves and guards');
   const env4 = makeEnv(SEED + 3);
   const G4 = env4.Game;
