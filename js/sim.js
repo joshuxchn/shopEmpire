@@ -452,8 +452,17 @@ const Game = (function () {
           const ev = EVENTS[s.event.key];
           this.emit('event', { key: s.event.key, title: ev.title, text: ev.text });
         }
-        if (crossed(TUNE.OPEN_H * 60)) { this.emit('sfx', 'open'); this.emit('change'); }
-        if (crossed(TUNE.CLOSE_H * 60)) { this._onClose(); this.emit('change'); }
+        if (crossed(TUNE.OPEN_H * 60)) {
+          this._arrAcc += 1.6;                     // a couple of early birds are waiting at the door
+          this.emit('sfx', 'open');
+          if (s.day === 1 && !s.sandbox) this.toast('The doors are open! The first visitors are on their way.', 'info');
+          this.emit('change');
+        }
+        if (crossed(TUNE.CLOSE_H * 60)) {
+          this._onClose();
+          if (s.day === 1 && !s.sandbox) this.toast('Closing time. Once the last visitor has left, the night flies by.', 'info');
+          this.emit('change');
+        }
       }
       if (s.minute >= 1440) {
         s.minute -= 1440;
@@ -578,8 +587,10 @@ const Game = (function () {
       const table = [];
       for (const k in VISITOR_TYPES) {
         const T = VISITOR_TYPES[k];
-        if (!s.demo && !s.sandbox && s.popularity < T.minPop) continue;
-        table.push([k, T.weight * ((ev.typeMult && ev.typeMult[k]) || 1)]);
+        const boost = (ev.typeMult && ev.typeMult[k]) || 1;
+        // an event that brings a crowd (tour group, school holiday) brings it whatever the mall's fame
+        if (!s.demo && !s.sandbox && s.popularity < T.minPop && boost <= 1) continue;
+        table.push([k, T.weight * boost]);
       }
       return wpick(table) || 'adult';
     },
